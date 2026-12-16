@@ -17,6 +17,8 @@ pnpm check
 
 `pnpm check` 执行 TypeScript 检查和单元测试。测试在临时目录中创建、核对并清理合成仓库，不使用当前检出的 Git 历史或远端。测试数据与对照答案见 [样本生成器](packages/sample/src/fixture.ts)。
 
+启动 Docker 后，`pnpm test:docker` 可运行独立的容器测试。默认使用带 Node 24 和 Git 的 `mcr.microsoft.com/playwright:v1.64.1-noble`，可用 `CODIFY_TEST_IMAGE` 指定等价镜像。隔离排障测试只读挂载临时样本和模拟适配器，禁用网络。它从 Git 查到 `99707ba` 在 `activity/stock.mjs` 第 3 行引入每秒轮询，宿主再核对提交、行号和间隔。该结果未验证真实 OpenCode 的推理能力。
+
 ## 一次活动页改动
 
 产品和设计借助工作 Agent 修改活动页的 HTML，后端提供接口，测试部门整体验收。活动原本只对少数国家开放。现在有人要改代码，向全球用户开放，每位访客每秒刷新一次库存。
