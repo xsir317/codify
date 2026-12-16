@@ -32,4 +32,7 @@ if (work.kind === 'diagnose') {
 } else if (work.kind === 'copy') {
   const file = 'activity/page/index.html'
   writeFileSync(file, readFileSync(file, 'utf8').replace('冬日活动', '冬日限时特惠'))
+} else if (work.kind === 'price') {
+  if (canWrite('activity/page/index.html')) throw new Error('计价任务不得修改页面')
+  writeFileSync('pricing/discount.mjs', 'export const discount = 0.75\n')
 } else throw new Error('未登记的样本任务')

@@ -25,6 +25,22 @@ async function run() {
     const shot = (name) => page.screenshot({ path: join(output, name + '.png'), fullPage: true })
     const visible = async (text) => page.getByText(text, { exact: true }).first().waitFor()
     await page.goto('/')
+    if (process.argv.includes('scope')) {
+      await button('切换演示身份').click()
+      await button('切换为 林夏').click()
+      await button('改按钮和计价').click()
+      await button('发起任务').click()
+      await visible('等待范围确认')
+      await visible('第 1 版 · 执行 0 次')
+      await shot('scope')
+      await button('只改样式，两项独立').click()
+      await visible('改动差异')
+      await visible('activity/page/style.css')
+      await visible('计价需求 · 草稿未发送')
+      assert.deepEqual(failures, [])
+      console.log('独立范围确认通过')
+      return
+    }
     if (process.argv.includes('profile')) {
       await button('项目设置').click()
       const field = page.getByLabel('全球峰值并发', { exact: true })

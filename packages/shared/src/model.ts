@@ -29,6 +29,8 @@ export type TaskStatus =
   | 'DISPATCHED'
   | 'RUNNING'
   | 'CHECKING'
+  | 'AWAITING_SCOPE'
+  | 'ESCALATED'
   | 'PAUSED'
   | 'READY'
   | 'DELIVERING'
@@ -36,11 +38,22 @@ export type TaskStatus =
   | 'FAILED'
   | 'BLOCKED'
   | 'CANCELLED'
-export type CreateRequest = Work & { instruction: string }
+export type CreateRequest = { kind: Work['kind'] | 'production' | 'mixed'; instruction: string }
+export type Access = {
+  decision: 'ALLOW' | 'PARTIAL_ALLOW' | 'ESCALATE_COLLAB' | 'DENY'
+  work: Work | null
+  reason: string
+}
+export type ScopeChoice = 'INDEPENDENT' | 'RESOLVED'
+export interface Workflow {
+  scope?: { choice: ScopeChoice; revisionId: string; at: string; actorId: string }
+  handoff?: { id: string; status: 'DRAFT'; recipient: 'alice' }
+}
 export interface Revision {
   id: string
   createdAt: string
   request: CreateRequest
+  access?: Access
   baseCommitSha: string
   policyVersion: string
 }
@@ -90,6 +103,7 @@ export interface Task {
   actorId: string
   status: TaskStatus
   createdAt: string
+  workflow: Workflow
   revisions: Revision[]
   attempts: Attempt[]
   events: TaskEvent[]
@@ -97,10 +111,10 @@ export interface Task {
 export const progressLabels = {
   prepared: '已准备授权工作区，宿主保留了独立基线',
   diagnosing: '正在核对库存请求的频率和可用历史',
-  editing: '正在修改已获准的页面文件',
+  editing: '正在修改已获准的项目文件',
   testing: '正在隔离环境运行样本检查',
   checking: '工作已结束，正在核对结果和实际文件',
 }
 export type Step = keyof typeof progressLabels
 export const terminal = (status: TaskStatus) =>
-  ['COMPLETED', 'FAILED', 'BLOCKED', 'CANCELLED'].includes(status)
+  ['COMPLETED', 'ESCALATED', 'FAILED', 'BLOCKED', 'CANCELLED'].includes(status)

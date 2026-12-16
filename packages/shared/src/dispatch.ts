@@ -13,13 +13,14 @@ export interface Target {
   baseCommitSha: string
   policyVersion: string
 }
-export const workKinds = ['diagnose', 'style', 'copy'] as const
+export const workKinds = ['diagnose', 'style', 'copy', 'price'] as const
 export type Work = { kind: (typeof workKinds)[number] }
 export function filesFor(kind: Work['kind']) {
   return {
     diagnose: ['activity/stock.mjs'],
     style: ['activity/page/style.css'],
     copy: ['activity/page/index.html'],
+    price: ['pricing/discount.mjs'],
   }[kind]
 }
 export function supports(work: Work, scope: GitScope) {

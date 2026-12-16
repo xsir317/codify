@@ -32,6 +32,8 @@ export function projectTask(task: Task, viewer: Role): TaskView {
   return {
     ...taskSummary(task),
     instruction: rev.request.instruction,
+    access: rev.access,
+    handoff: task.workflow.handoff,
     historyMode: full ? 'full' : 'snapshot',
     workspaceMode: initial.workspaceMode,
     conclusion,

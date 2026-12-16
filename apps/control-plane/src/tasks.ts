@@ -4,6 +4,8 @@ import {
   progressLabels,
   terminal,
   type Role,
+  type Access,
+  type ScopeChoice,
   type Project,
   type Task,
   type TaskEvent,
@@ -18,7 +20,8 @@ import { assertMember, scopeFor, policyVersion } from './roles.ts'
 
 const paths: Partial<Record<TaskStatus, TaskStatus[]>> = {
   CREATED: ['REVIEWING'],
-  REVIEWING: ['QUEUED'],
+  REVIEWING: ['QUEUED', 'AWAITING_SCOPE', 'ESCALATED'],
+  AWAITING_SCOPE: ['REVIEWING'],
   QUEUED: ['DISPATCHED'],
   DISPATCHED: ['RUNNING'],
   RUNNING: ['CHECKING'],
@@ -55,9 +58,69 @@ export function transition(
   note(task, message, source)
 }
 
+export function authorize(role: Role, request: CreateRequest): Access {
+  const { kind } = request
+  const denied: Access = { decision: 'DENY', work: null, reason: '当前授权不允许修改目标目录' }
+  if (kind === 'production') return { ...denied, reason: '项目禁止工作 Agent 直接写入生产服务' }
+  if (!role.canCreate) return denied
+  const work = { kind: kind === 'mixed' ? ('style' as const) : kind }
+  if (!supports(work, scopeFor(role, work))) {
+    if (kind === 'price')
+      return {
+        decision: 'ESCALATE_COLLAB',
+        work: null,
+        reason: '计价规则需要由有权人员接手，交接草稿尚未发送',
+      }
+    return denied
+  }
+  if (kind === 'mixed')
+    return {
+      decision: 'PARTIAL_ALLOW',
+      work,
+      reason: '可改按钮样式。计价变更需要另行处理，建议先等规则落实。',
+    }
+  return { decision: 'ALLOW', work, reason: '范围核对完成，等待执行节点' }
+}
+function requireWork(task: Task, role: Role) {
+  const rev = current(task)
+  const access = authorize(role, rev.request)
+  if (
+    !access.work ||
+    rev.access?.decision !== access.decision ||
+    rev.access.work?.kind !== access.work.kind
+  )
+    throw new Error('任务未获授权')
+  if (access.decision === 'PARTIAL_ALLOW' && task.workflow.scope?.revisionId !== rev.id)
+    throw new Error('范围尚未确认')
+  return access.work
+}
+export function confirmScope(
+  task: Task,
+  project: Project,
+  role: Role,
+  version: number,
+  choice: ScopeChoice,
+) {
+  requireCurrent(task, project, role)
+  if (
+    task.status !== 'AWAITING_SCOPE' ||
+    task.events.length !== version ||
+    authorize(role, current(task).request).decision !== 'PARTIAL_ALLOW'
+  )
+    throw new Error('范围或授权已变化')
+  task.workflow.scope = { choice, revisionId: current(task).id, at: now(), actorId: role.actorId }
+  transition(
+    task,
+    'REVIEWING',
+    choice === 'INDEPENDENT' ? '发起人确认样式与计价独立' : '发起人已确认计价依赖落实',
+    'human',
+  )
+  requireWork(task, role)
+  transition(task, 'QUEUED', '仅派发页面样式调整，计价工作单独跟踪')
+}
 export function createTask(project: Project, role: Role, request: CreateRequest): Task {
   assertMember(project, role, role.actorId)
-  if (!role.canCreate || !supports(request, scopeFor(role, request))) throw new Error('无权执行所选任务')
+  const access = authorize(role, request)
   const createdAt = now()
   const task: Task = {
     id: randomUUID(),
@@ -65,10 +128,12 @@ export function createTask(project: Project, role: Role, request: CreateRequest)
     projectId: project.id,
     status: 'CREATED',
     createdAt,
+    workflow: {},
     revisions: [
       {
         id: randomUUID(),
         request,
+        access,
         createdAt,
         baseCommitSha: project.baseCommitSha,
         policyVersion: policyVersion(project, role),
@@ -79,7 +144,16 @@ export function createTask(project: Project, role: Role, request: CreateRequest)
   }
   note(task, '已提交任务', 'human')
   transition(task, 'REVIEWING', '正在核对项目权限与可读范围')
-  transition(task, 'QUEUED', '范围核对完成，等待执行节点')
+  if (access.decision === 'PARTIAL_ALLOW' || access.decision === 'ESCALATE_COLLAB') {
+    task.workflow.handoff = { id: randomUUID(), status: 'DRAFT', recipient: 'alice' }
+  }
+  const next = {
+    ALLOW: 'QUEUED',
+    PARTIAL_ALLOW: 'AWAITING_SCOPE',
+    ESCALATE_COLLAB: 'ESCALATED',
+    DENY: 'BLOCKED',
+  } as const
+  transition(task, next[access.decision], access.reason)
   return task
 }
 
@@ -99,6 +173,7 @@ export function dispatch(task: Task, project: Project, role: Role, key: KeyObjec
   if (task.status !== 'QUEUED' || latest(task)) throw new Error('无法再次派单')
   const rev = current(task)
   const id = randomUUID()
+  const work = requireWork(task, role)
   const packet = makeDispatch(
     {
       taskId: task.id,
@@ -110,8 +185,8 @@ export function dispatch(task: Task, project: Project, role: Role, key: KeyObjec
       baseCommitSha: rev.baseCommitSha,
       policyVersion: rev.policyVersion,
     },
-    { kind: rev.request.kind },
-    scopeFor(role, rev.request),
+    work,
+    scopeFor(role, work),
     Date.now(),
     key,
   )

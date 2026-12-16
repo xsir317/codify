@@ -1,12 +1,15 @@
 import type { Patch } from './artifacts.ts'
-import type { Diagnosis, TaskEvent, TaskStatus } from './model.ts'
+import type { CreateRequest, Workflow, Access, Diagnosis, TaskEvent, TaskStatus } from './model.ts'
 import type { GitScope } from './scope.ts'
 import type { Work } from './dispatch.ts'
 
-export const titles: Record<Work['kind'], string> = {
+export const titles: Record<CreateRequest['kind'], string> = {
   diagnose: '排查库存轮询',
   style: '调整按钮样式',
   copy: '修改活动文案',
+  mixed: '改按钮和计价',
+  price: '修改计价规则',
+  production: '写入线上数据',
 }
 export type Member = { actorId: string; name: string; title: string }
 export interface SessionInfo extends Member {
@@ -22,7 +25,7 @@ export interface SessionInfo extends Member {
 export interface TaskSummary {
   id: string
   title: string
-  kind: Work['kind']
+  kind: CreateRequest['kind']
   actorId: string
   status: TaskStatus
   createdAt: string
@@ -31,6 +34,8 @@ export interface TaskSummary {
 
 export interface TaskView extends TaskSummary {
   instruction: string
+  access?: Access
+  handoff?: Workflow['handoff']
   historyMode: GitScope['historyMode']
   workspaceMode: GitScope['workspaceMode']
   conclusion: string

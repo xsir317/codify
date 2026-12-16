@@ -45,7 +45,10 @@ export function diagnosisScope(role: Role) {
 export function scopeFor(role: Role, work: Work) {
   return work.kind === 'diagnose'
     ? diagnosisScope(role)
-    : compileScope(role.repo, { read: ['**'], write: ['activity/page/**'] })
+    : compileScope(role.repo, {
+        read: ['**'],
+        write: [work.kind === 'price' ? 'pricing/**' : 'activity/page/**'],
+      })
 }
 export function allowedWork(role: Role) {
   return workKinds.filter((kind) => supports({ kind }, scopeFor(role, { kind })))

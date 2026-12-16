@@ -11,7 +11,7 @@ import { z } from 'zod'
 import type { Project } from '../../../packages/shared/src/model.ts'
 import type { Store } from './store.ts'
 import { demoRoles, diagnosisScope, allowedWork } from './roles.ts'
-import { createTask } from './tasks.ts'
+import { createTask, confirmScope } from './tasks.ts'
 
 class ApiError extends Error {
   statusCode: number
@@ -23,7 +23,7 @@ class ApiError extends Error {
 
 const taskInput = z.strictObject({
   projectId: z.string(),
-  kind: z.enum(workKinds),
+  kind: z.enum([...workKinds, 'mixed', 'production']),
   instruction: z.string().trim().min(1).max(1000),
 })
 
@@ -114,6 +114,19 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     return entries.flatMap((t) => (t ? [taskSummary(t)] : []))
   })
   app.get('/api/tasks/:id', view)
+  app.post('/api/tasks/:id/scope', async (req) => {
+    const actor = await member(req)
+    const { id } = z.object({ id: z.uuid() }).parse(req.params)
+    const { version, choice } = z
+      .strictObject({ version: z.number().int(), choice: z.enum(['INDEPENDENT', 'RESOLVED']) })
+      .parse(req.body)
+    return store.change(id, (task, project, owner) => {
+      if (task.projectId !== actor.projectId || task.actorId !== actor.actorId)
+        throw new ApiError(403, '仅发起人可确认范围')
+      confirmScope(task, project, owner, version, choice)
+      return { status: task.status }
+    })
+  })
   app.post('/api/tasks/:id/cancel', async (req) => {
     const actor = await member(req)
     const { id } = z.object({ id: z.uuid() }).parse(req.params)

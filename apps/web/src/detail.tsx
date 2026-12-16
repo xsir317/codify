@@ -56,6 +56,34 @@ export function Timeline({ task }: { task: TaskView }) {
   )
 }
 
+function ScopePanel({ task }: { task: TaskView }) {
+  const [error, fail] = useState('')
+  const [busy, wait] = useState(false)
+  async function confirm(choice: 'INDEPENDENT' | 'RESOLVED') {
+    wait(true)
+    try {
+      await request('tasks/' + task.id + '/scope', { choice, version: task.version })
+    } catch (e) {
+      fail(message(e))
+      wait(false)
+    }
+  }
+  return (
+    <section className="panel">
+      <h3>确认可独立执行的范围</h3>
+      <p>{task.access?.reason} 你可以先等待，也可以在确认后单独调整样式。</p>
+      <div className="actions">
+        <button className="secondary" disabled={busy} onClick={() => confirm('RESOLVED')}>
+          计价已落实，继续
+        </button>
+        <button className="primary" disabled={busy} onClick={() => confirm('INDEPENDENT')}>
+          只改样式，两项独立
+        </button>
+      </div>
+      {error && <p className="error">{error}</p>}
+    </section>
+  )
+}
 export function Detail({
   task,
   back,
@@ -123,6 +151,13 @@ export function Detail({
               </span>
             </div>
           </section>
+          {task.status === 'AWAITING_SCOPE' && <ScopePanel task={task} />}
+          {task.handoff?.status === 'DRAFT' && (
+            <section className="panel">
+              <h3>计价需求 · 草稿未发送</h3>
+              <p>建议由 Alice 接手。确认页面范围不会发送计价需求。</p>
+            </section>
+          )}
           {children}
           {task.conclusion && (
             <section className="panel report">

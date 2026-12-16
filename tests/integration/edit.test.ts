@@ -52,3 +52,27 @@ test('隔离页面修改仅开放 page，不允许改库存查询，确认真实
     assert.deepEqual(readdirSync('/exchange'), [])
   }
 })
+test('计价修改必须由 Alice 另起授权任务，沙箱只写计价目录', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'codify-price-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const repo = join(root, 'sample')
+  const fixture = createFixture(repo)
+  const project = demoProject(fixture.head)
+  const task = createTask(project, demoRoles.alice, { kind: 'price', instruction: '计价样本' })
+  const { packet } = dispatch(task, project, demoRoles.alice, generateKeyPairSync('ed25519').privateKey)
+  assert.deepEqual(packet.manifest.git.writableGlobs, ['pricing/**'])
+  const result = await runSandbox({
+    repo,
+    fixture,
+    packet,
+    exchange: '/exchange',
+    until: Date.now() + 10000,
+    progress: async () => {},
+  })
+  assert.equal(result.ok, true)
+  assert.equal(result.patch?.exitCode, 0)
+  assert.deepEqual(
+    result.patch?.changes.map((c) => c.path),
+    ['pricing/discount.mjs'],
+  )
+})

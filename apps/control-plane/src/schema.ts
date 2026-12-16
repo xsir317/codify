@@ -8,6 +8,7 @@ import type {
   Role,
   TaskEvent,
   TaskStatus,
+  Workflow,
 } from '../../../packages/shared/src/model.ts'
 
 export const projects = pgTable('projects', {
@@ -28,6 +29,7 @@ export const tasks = pgTable('tasks', {
   projectId: text('project_id').notNull(),
   actorId: text('actor_id').notNull(),
   status: text().$type<TaskStatus>().notNull(),
+  workflow: jsonb().$type<Workflow>().notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   version: integer().notNull(),
 })

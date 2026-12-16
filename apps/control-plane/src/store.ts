@@ -104,6 +104,7 @@ export function connect(url: string) {
       actorId,
       status,
       createdAt: new Date(createdAt),
+      workflow: task.workflow,
       version: task.events.length,
     })
     await append(tx, task)
@@ -122,7 +123,7 @@ export function connect(url: string) {
       const result = await apply(task, project, role, tx)
       await tx
         .update(tasks)
-        .set({ status: task.status, version: task.events.length })
+        .set({ status: task.status, version: task.events.length, workflow: task.workflow })
         .where(eq(tasks.id, id))
       await append(tx, task, revCount, seq)
       return result
