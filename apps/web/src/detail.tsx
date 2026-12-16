@@ -1,0 +1,160 @@
+import { useState } from 'react'
+import {
+  ArrowLeft,
+  CheckCheck,
+  ChevronDown,
+  Clock3,
+  FileCode2,
+  GitCommitHorizontal,
+  History,
+  Info,
+  Layers3,
+  Terminal,
+} from 'lucide-react'
+import type { TaskView } from '../../../packages/shared/src/views.ts'
+import { Status, date, time } from './ui.tsx'
+
+const sources = { agent: '模拟 Agent', runner: 'Runner', control: '平台', human: '人工', review: '评审' }
+export function Timeline({ task }: { task: TaskView }) {
+  const [all, setAll] = useState(false)
+  const events = all
+    ? task.events
+    : task.events.filter(
+        (e) =>
+          ['CREATED', 'RUNNING', 'CHECKING', 'COMPLETED', 'BLOCKED', 'FAILED'].includes(e.status) ||
+          e.source === 'human' ||
+          e.source === 'review' ||
+          e.seq === task.version,
+      )
+  return (
+    <section className="panel timeline">
+      <div className="section-title">
+        <h3>执行记录</h3>
+        <span className="count">{task.events.length}</span>
+      </div>
+      <ol>
+        {events.map((event) => (
+          <li key={event.seq}>
+            <div>
+              <span>{sources[event.source]}</span>
+              <time>{time(event.at)}</time>
+            </div>
+            <p>{event.message}</p>
+          </li>
+        ))}
+      </ol>
+      {task.events.length > 4 && (
+        <button className="quiet toggle" onClick={() => setAll(!all)}>
+          {all ? '收起记录' : '查看完整记录'}
+          <ChevronDown size={15} className={all ? 'rotate' : ''} />
+        </button>
+      )}
+    </section>
+  )
+}
+
+export function Detail({
+  task,
+  back,
+  children,
+}: {
+  task: TaskView
+  back: () => void
+  children?: React.ReactNode
+}) {
+  const result = task.diagnosis
+  return (
+    <>
+      <button onClick={back} className="quiet back">
+        <ArrowLeft size={16} />
+        返回工作台
+      </button>
+      <div className="detail-head">
+        <div className="section-title">
+          <h1>{task.title}</h1>
+          <Status value={task.status} />
+        </div>
+        <div className="meta">
+          <code>#{task.id.slice(0, 8)}</code>
+          <span>{date(task.createdAt)}</span>
+          <span>
+            第 {task.revisionCount} 版 · 执行 {task.attemptCount} 次
+          </span>
+        </div>
+      </div>
+      <div className="columns">
+        <div className="stack">
+          <section className="panel task-goal">
+            <h3>任务目标</h3>
+            <p>{task.instruction}</p>
+            <div className="facts">
+              <span>
+                <Terminal />
+                OpenCode · 模拟
+              </span>
+              <span>
+                <History />
+                {task.historyMode === 'full' ? '完整 Git 历史' : '授权快照'}
+              </span>
+              <span>
+                <Layers3 />
+                {task.workspaceMode === 'readonly' ? '只读' : '隔离修改'}
+              </span>
+            </div>
+          </section>
+          {children}
+          {task.conclusion && (
+            <section className="panel report">
+              <h3>
+                <CheckCheck size={19} />
+                排障结论
+              </h3>
+              <p>{task.conclusion}</p>
+              {result && (
+                <>
+                  {result.commit ? (
+                    <div className="evidence">
+                      <GitCommitHorizontal size={19} />
+                      <span>引入提交</span>
+                      <code title={result.commit}>{result.commit.slice(0, 7)}</code>
+                      <small>宿主已核对</small>
+                    </div>
+                  ) : (
+                    <div className="notice">
+                      <Info size={17} />
+                      授权快照只包含当前版本。需要历史依据时，请由有权读取整仓历史的成员排查。
+                    </div>
+                  )}
+                  <div className="code">
+                    <div>
+                      <FileCode2 size={15} />
+                      {result.file}
+                    </div>
+                    <pre>
+                      <span>{result.line}</span> schedule(request, <b>{result.intervalMs}</b>)
+                    </pre>
+                  </div>
+                </>
+              )}
+              <div className="facts">
+                <span>
+                  <Clock3 />
+                  执行 {task.elapsedMs} ms
+                </span>
+                <span>项目文件未修改</span>
+                {task.cleaned && <span>已回收工作区</span>}
+              </div>
+            </section>
+          )}
+          {!task.conclusion && (
+            <section className="panel">
+              <h3>当前进度</h3>
+              <p>{task.events.at(-1)?.message}</p>
+            </section>
+          )}
+        </div>
+        <Timeline task={task} />
+      </div>
+    </>
+  )
+}

@@ -10,6 +10,8 @@ Codify 让企业按项目授权员工使用不同的工作 Agent。员工可以�
 
 使用 Docker Compose 的 Linux 容器模式。`docker compose up -d --build --wait` 启动 PostgreSQL、Fastify、Runner 和隔离工作容器。`http://127.0.0.1:4317/health` 返回 `runner: true` 后可接单。`docker compose down` 停止服务并保留演示数据。端口可通过 `CODIFY_PORT` 调整。
 
+打开 [本机工作台](http://127.0.0.1:4317/)，初始身份为 Alice。发起「排查库存轮询」，然后在左下角切换到 Bob 重试。两人都能查到当前轮询间隔，只有 Alice 可以定位引入该行为的提交。可在右上角查看自己的权限。
+
 只使用合成样本和本地演示身份。签名、数据库、Git、WSS、目录权限和容器实际运行，模拟 OpenCode 只识别登记的示例任务。控制面在本机生成签名密钥、节点令牌和自签名证书，工作容器不接收这些材料，也不挂载 Docker 控制接口。演示身份可自由切换，数据库使用演示配置，只适合本机验证，切勿接入真实仓库或对外开放。
 
 ## 本地开发
@@ -33,6 +35,8 @@ docker compose -p codify-test --profile test down
 ```
 
 默认镜像基于 `node:24-bookworm-slim`。如本机已缓存带 Git 和 OpenSSL 的 `mcr.microsoft.com/playwright:v1.64.1-noble`，可将 `CODIFY_NODE_IMAGE` 设为该镜像。两种配置都按同一份锁文件安装依赖。
+
+前端执行 `pnpm build` 构建，开发时可在 Compose 启动后执行 `pnpm --filter @codify/web dev`。`pnpm test:browser` 使用可选的 Playwright 模块（可通过 `PLAYWRIGHT_MODULE` 指向已有安装），自动在本机样本中创建任务，截图写入临时目录。默认使用 Chromium，已安装 Edge 时可设 `BROWSER_CHANNEL=msedge`。
 
 ## 一次活动页改动
 

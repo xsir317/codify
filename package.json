@@ -7,11 +7,14 @@
     "node": ">=22.14.0"
   },
   "scripts": {
+    "build": "pnpm --filter @codify/web build",
+    "test:integration": "docker compose -p codify-test --profile test run --build --rm tests",
+    "test:browser": "node tests/browser/flow.cjs",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test \"tests/*.test.ts\"",
     "test:docker": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test \"tests/docker/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "check": "pnpm typecheck && pnpm test",
-    "format": "prettier --write \"apps/**/*.{ts,tsx,css}\" \"packages/**/*.ts\" \"tests/**/*.ts\" \"scripts/**/*.ts\" --no-error-on-unmatched-pattern"
+    "format": "prettier --write \"apps/**/*.{ts,tsx,css}\" \"packages/**/*.ts\" \"tests/**/*.{ts,cjs}\" \"scripts/**/*.ts\" --no-error-on-unmatched-pattern"
   },
   "devDependencies": {
     "@types/node": "22.20.5",

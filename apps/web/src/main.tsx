@@ -1,0 +1,438 @@
+import { useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  Box,
+  ChevronDown,
+  ChevronsUpDown,
+  ChevronRight,
+  FileSearch,
+  FolderGit2,
+  History,
+  Inbox,
+  Layers3,
+  ListChecks,
+  PanelLeft,
+  Plus,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react'
+import type { Member, SessionInfo, TaskSummary, TaskView } from '../../../packages/shared/src/views.ts'
+import { terminal } from '../../../packages/shared/src/model.ts'
+import { Avatar, Mark, Modal, Status, Tick, date, message, request } from './ui.tsx'
+import { Compose } from './compose.tsx'
+import { Detail } from './detail.tsx'
+import './styles.css'
+
+type Dialog = 'member' | 'permission' | 'project' | null
+
+function TaskList({
+  tasks,
+  compact,
+  open,
+  more,
+}: {
+  tasks: TaskSummary[]
+  compact: boolean
+  open: (id: string) => void
+  more: () => void
+}) {
+  const [filter, setFilter] = useState('')
+  const [active, setActive] = useState(false)
+  const shown = compact
+    ? tasks.slice(0, 4)
+    : tasks.filter(
+        (item) =>
+          (!active || !terminal(item.status)) &&
+          (item.title + ' ' + item.id).toLowerCase().includes(filter.toLowerCase()),
+      )
+  return (
+    <section className="task-list">
+      <div className="section-title">
+        {compact ? <h2>最近任务</h2> : <h1>我的任务</h1>}
+        {!compact && <span className="count">{shown.length}</span>}
+        {compact && tasks.length > 0 && (
+          <button className="quiet more" onClick={more}>
+            查看全部
+            <ChevronRight size={14} />
+          </button>
+        )}
+      </div>
+      {!compact && (
+        <div className="filter">
+          <label>
+            <Search size={16} />
+            <input
+              value={filter}
+              placeholder="查找任务或编号"
+              onChange={(e) => setFilter(e.target.value)}
+            />
+          </label>
+          <button aria-pressed={active} onClick={() => setActive(!active)}>
+            仅未完成
+          </button>
+        </div>
+      )}
+      {shown.length === 0 ? (
+        <div className="empty">
+          <Inbox size={22} />
+          {tasks.length ? '没有匹配的任务' : '发起第一项任务后，可在这里查看进展。'}
+        </div>
+      ) : (
+        <div className="rows">
+          {shown.map((task) => (
+            <button className="task-row" key={task.id} onClick={() => open(task.id)}>
+              <span className="row-icon">
+                <FileSearch size={18} />
+              </span>
+              <span className="row-label">
+                <b>{task.title}</b>
+                <code>#{task.id.slice(0, 8)}</code>
+              </span>
+              <Status value={task.status} />
+              <time>{date(task.createdAt)}</time>
+              <ChevronRight size={15} />
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function Workspace({
+  me,
+  members,
+  changeUser,
+}: {
+  me: SessionInfo
+  members: Member[]
+  changeUser: (id: string) => Promise<void>
+}) {
+  const [route, setRoute] = useState(location.hash.slice(1) || 'new')
+  const [modal, setModal] = useState<Dialog>(null)
+  const [collapsed, setCollapsed] = useState(false)
+  const [drawer, setDrawer] = useState(false)
+  const [tasks, setTasks] = useState<TaskSummary[]>([])
+  const [task, setTask] = useState<TaskView | null>(null)
+  const [online, setOnline] = useState(me.online)
+  const [error, setError] = useState('')
+  const detail = route.startsWith('task/') ? route.slice(5) : null
+  const open = (path: string) => {
+    setDrawer(false)
+    setModal(null)
+    location.hash = path
+  }
+  const openTask = (id: string) => open('task/' + id)
+  useEffect(() => {
+    const navigate = () => {
+      setRoute(location.hash.slice(1) || 'new')
+      setError('')
+      setTask(null)
+      window.scrollTo(0, 0)
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawer(false)
+      if (
+        !modal &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        e.key === 'n' &&
+        !(e.target as HTMLElement)?.matches('input,textarea,select')
+      )
+        open('new')
+    }
+    window.addEventListener('hashchange', navigate)
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('hashchange', navigate)
+      window.removeEventListener('keydown', key)
+    }
+  }, [modal])
+
+  useEffect(() => {
+    const abort = new AbortController()
+    const { signal } = abort
+    const refresh = () =>
+      request<TaskSummary[]>('tasks', undefined, signal)
+        .then(setTasks)
+        .catch((e) => {
+          if (!signal.aborted) setError(message(e))
+        })
+    const health = async () => {
+      try {
+        const profile = await request<SessionInfo>('me', undefined, signal)
+        if (profile.actorId !== me.actorId) location.reload()
+        setOnline(profile.online)
+      } catch {
+        setOnline(false)
+      }
+    }
+    void refresh()
+    const interval = setInterval(() => {
+      void health()
+      if (!detail) void refresh()
+    }, 10000)
+    let source: EventSource | undefined
+    if (detail) {
+      source = new EventSource('/api/tasks/' + encodeURIComponent(detail) + '/events')
+      source.addEventListener('task', (event) => {
+        const item: TaskView = JSON.parse(event.data)
+        if (signal.aborted) return
+        setTask(item)
+        setError('')
+        if (terminal(item.status)) {
+          source?.close()
+          void refresh()
+        }
+      })
+      source.addEventListener('revoked', () => {
+        setTask(null)
+        source?.close()
+        setError('此任务已不可见')
+      })
+      source.onerror = () => {
+        if (!signal.aborted)
+          setError(
+            source?.readyState === EventSource.CLOSED
+              ? '任务暂不可见或身份已变化'
+              : '连接中断，正在重新连接…',
+          )
+      }
+    }
+    return () => {
+      clearInterval(interval)
+      source?.close()
+      abort.abort()
+    }
+  }, [route, me.actorId])
+
+  const permission = () => setModal('permission')
+  return (
+    <div className={'layout' + (collapsed ? ' compact-nav' : '') + (drawer ? ' drawer' : '')}>
+      {drawer && <button className="scrim" aria-label="关闭侧栏" onClick={() => setDrawer(false)} />}
+      <aside>
+        <div className="brand">
+          <Mark />
+          Codify
+          <button
+            className="icon-button close-drawer"
+            onClick={() => setDrawer(false)}
+            aria-label="关闭菜单"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <div className="nav">
+          <button className="primary new-task" onClick={() => open('new')}>
+            <Plus size={18} />
+            新建任务<kbd>N</kbd>
+          </button>
+          <button className={route === 'tasks' ? 'selected' : ''} onClick={() => open('tasks')}>
+            <ListChecks size={18} />
+            我的任务
+          </button>
+          <button onClick={() => setModal('project')}>
+            <FolderGit2 size={18} />
+            项目概览
+          </button>
+        </div>
+        <section className="recents">
+          <h4>最近任务</h4>
+          {tasks.slice(0, 6).map((item) => (
+            <button
+              className={item.id === detail ? 'selected' : ''}
+              onClick={() => openTask(item.id)}
+              key={item.id}
+            >
+              <Status value={item.status} compact />
+              <span>{item.title}</span>
+              <code>{item.id.slice(0, 4)}</code>
+            </button>
+          ))}
+          {!tasks.length && <small>还没有任务</small>}
+        </section>
+        <button className="account" aria-label="切换演示身份" onClick={() => setModal('member')}>
+          <Avatar id={me.actorId} name={me.name} />
+          <span>
+            <b>{me.name}</b>
+            <small>{me.title}</small>
+          </span>
+          <ChevronsUpDown size={15} />
+        </button>
+      </aside>
+      <div className="surface">
+        <header className="toolbar">
+          <button
+            className="icon-button"
+            aria-label="切换侧栏"
+            onClick={() =>
+              window.matchMedia('(max-width: 800px)').matches
+                ? setDrawer(!drawer)
+                : setCollapsed(!collapsed)
+            }
+          >
+            <PanelLeft size={18} />
+          </button>
+          <span className="divider" />
+          <button className="project" onClick={() => setModal('project')}>
+            <Box size={17} />
+            {me.project.name}
+            <ChevronDown size={14} />
+          </button>
+          <span className="crumb">
+            <ChevronRight size={13} />
+            研发工作台
+          </span>
+          <span className={'connection' + (online ? '' : ' offline')}>
+            <i />
+            {online ? 'Runner 在线' : 'Runner 离线'}
+          </span>
+          <button className="permission" onClick={permission} aria-label="我的权限">
+            <ShieldCheck size={16} />
+            我的权限
+          </button>
+          <button className="mobile-profile" aria-label="更换身份" onClick={() => setModal('member')}>
+            <Avatar id={me.actorId} name={me.name} />
+          </button>
+        </header>
+        <main className={detail ? 'wide' : ''}>
+          {error && (
+            <div className="error" role="alert">
+              {error}
+            </div>
+          )}
+          {detail ? (
+            task ? (
+              <Detail task={task} back={() => open('new')} />
+            ) : (
+              !error && <p className="loading">正在读取任务…</p>
+            )
+          ) : (
+            <>
+              {route !== 'tasks' && <Compose me={me} onCreate={openTask} permissions={permission} />}
+              <TaskList
+                compact={route !== 'tasks'}
+                tasks={tasks}
+                open={openTask}
+                more={() => open('tasks')}
+              />
+            </>
+          )}
+        </main>
+      </div>
+      {modal && (
+        <Modal
+          title={{ member: '切换演示身份', permission: '我的权限', project: '项目概览' }[modal]}
+          close={() => setModal(null)}
+        >
+          {modal === 'member' ? (
+            <>
+              <p className="subtext">本地演示使用预设身份。切换后会重新读取任务和项目授权。</p>
+              {members.map((member) => (
+                <button
+                  key={member.actorId}
+                  aria-label={'切换为 ' + member.name}
+                  className="member"
+                  onClick={() => {
+                    if (me.actorId !== member.actorId) void changeUser(member.actorId)
+                    setModal(null)
+                  }}
+                >
+                  <Avatar id={member.actorId} name={member.name} />
+                  <b>{member.name}</b>
+                  <small>{member.title}</small>
+                  {member.actorId === me.actorId && <Tick />}
+                </button>
+              ))}
+            </>
+          ) : modal === 'permission' ? (
+            <>
+              <p className="subtext">
+                {me.project.name} · {me.name} · {me.title}
+              </p>
+              <div className="setting">
+                <History size={18} />
+                <div>
+                  <b>{me.scope.historyMode === 'full' ? '完整 Git 历史' : '授权快照'}</b>
+                  <p>
+                    {me.scope.historyMode === 'full'
+                      ? '远程工作区可读取整仓与可达提交历史。'
+                      : '只读取授权目录的当前文件，不含原仓库历史。'}
+                  </p>
+                </div>
+              </div>
+              <div className="setting">
+                <Layers3 size={18} />
+                <div>
+                  <b>可读范围</b>
+                  <p>{me.scope.readableGlobs.join('、') || '无'}</p>
+                </div>
+              </div>
+              <div className="setting">
+                <ShieldCheck size={18} />
+                <div>
+                  <b>交付范围</b>
+                  <p>排障报告。该任务不修改代码，不推送分支。</p>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <h3 className="project-title">
+                <Box size={19} />
+                {me.project.name}
+              </h3>
+              <p className="subtext">{me.project.id} · 本地 Git 样本</p>
+              <p>
+                样本含冬日活动页、库存刷新逻辑与计价模块。当前演示连接独立 Docker 工作容器，使用模拟
+                OpenCode，不访问生产系统。
+              </p>
+              <button className="secondary" onClick={permission}>
+                查看我的权限
+              </button>
+            </>
+          )}
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+function App() {
+  const [members, setMembers] = useState<Member[]>([])
+  const [me, setMe] = useState<SessionInfo | null>(null)
+  const [error, setError] = useState('')
+  async function login(actorId?: string) {
+    try {
+      const demo = await request<{ current: string | null; members: Member[] }>('demo')
+      setMembers(demo.members)
+      if (actorId || !demo.current) {
+        await request('session', { actorId: actorId || 'alice' })
+        if (actorId) location.hash = 'new'
+      }
+      setMe(await request<SessionInfo>('me'))
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+  useEffect(() => {
+    void login()
+  }, [])
+  if (error)
+    return (
+      <div className="loading">
+        {error}
+        <button className="quiet" onClick={() => location.reload()}>
+          重新连接
+        </button>
+      </div>
+    )
+  return me ? (
+    <Workspace key={me.actorId} me={me} members={members} changeUser={login} />
+  ) : (
+    <div className="loading">正在连接 Codify…</div>
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)

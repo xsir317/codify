@@ -1,0 +1,126 @@
+import { useState } from 'react'
+import { ArrowUp, GitBranch, History, LockKeyhole, ShieldCheck, Terminal } from 'lucide-react'
+import { titles, type SessionInfo } from '../../../packages/shared/src/views.ts'
+import { message, request } from './ui.tsx'
+
+export const examples = [
+  {
+    kind: 'diagnose',
+    icon: History,
+    prompt: '库存页面从哪次改动开始每秒请求一次？给出依据，先不要修改。',
+  },
+] as const
+
+export function Compose({
+  me,
+  onCreate,
+  permissions,
+}: {
+  me: SessionInfo
+  onCreate: (id: string) => void
+  permissions: () => void
+}) {
+  const [kind, setKind] = useState<string>('diagnose')
+  const [text, setText] = useState<string>(examples[0].prompt)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const selected = examples.find((item) => item.kind === kind)!
+  const readOnly = kind === 'diagnose'
+  async function submit() {
+    if (busy || !text.trim()) return
+    setBusy(true)
+    setError('')
+    try {
+      const task = await request<{ id: string }>('tasks', {
+        projectId: me.project.id,
+        kind,
+        instruction: text.trim(),
+      })
+      onCreate(task.id)
+    } catch (error) {
+      setError(message(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="compose">
+      <div className="section-title">
+        <h1>新建任务</h1>
+        <span className="demo">本地演示</span>
+      </div>
+      <p className="subtext">选择样本场景并补充目标。模拟 Agent 只执行所选场景的预设操作。</p>
+      <div className="examples" aria-label="样本场景">
+        {examples.map((ex) => (
+          <button
+            key={ex.kind}
+            aria-pressed={kind === ex.kind}
+            onClick={() => {
+              setKind(ex.kind)
+              setText(ex.prompt)
+              setError('')
+            }}
+          >
+            <ex.icon size={16} />
+            {titles[ex.kind]}
+          </button>
+        ))}
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit()
+        }}
+      >
+        <div className="editor">
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') void submit()
+            }}
+            aria-label="任务目标"
+            placeholder={selected.prompt}
+            maxLength={1000}
+          />
+          <div className="editor-bottom">
+            <div className="engine">
+              <Terminal size={16} />
+              <b>OpenCode</b>
+              <span>模拟</span>
+            </div>
+            <span className="baseline">
+              <GitBranch size={15} />
+              main
+            </span>
+            <button
+              type="submit"
+              disabled={busy || !text.trim()}
+              className="primary"
+              aria-label="发起任务"
+            >
+              {busy ? '提交中' : '发起任务'}
+              <ArrowUp size={16} />
+            </button>
+          </div>
+        </div>
+        <div className="scope-bar">
+          <ShieldCheck size={16} />
+          <span>{me.scope.historyMode === 'full' ? '完整 Git 历史' : '授权快照 · 无历史'}</span>
+          <span className="dot" /> <span>{readOnly ? '只读排障' : '隔离修改'}</span>
+          <span className="dot" />
+          <span>{readOnly ? '排障报告' : '预览与差异'}</span>
+          <button type="button" onClick={permissions} className="quiet">
+            <LockKeyhole size={13} />
+            查看范围
+          </button>
+        </div>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
+    </section>
+  )
+}

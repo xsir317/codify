@@ -53,9 +53,13 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       throw new ApiError(403, '不接受跨站请求')
   })
   app.get('/health', async () => ({ ok: true, runner: online() }))
-  app.get('/api/demo', async () =>
-    Object.values(demoRoles).map(({ actorId, name, title }) => ({ actorId, name, title })),
-  )
+  app.get('/api/demo', async (req) => {
+    const sid = sessions.get(sessionKey(req))
+    return {
+      current: sid && sid.until > Date.now() ? sid.actorId : null,
+      members: Object.values(demoRoles).map(({ actorId, name, title }) => ({ actorId, name, title })),
+    }
+  })
   app.post('/api/session', async (req, reply) => {
     const { actorId } = z.strictObject({ actorId: z.string() }).parse(req.body)
     const member = await store.getRole(project.id, actorId)

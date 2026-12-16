@@ -1,3 +1,4 @@
+import { mountWeb } from './static.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,6 +20,7 @@ if (registered?.baseCommitSha !== project.baseCommitSha)
 const keys = credentials('/state', '/pair')
 const channel = await openChannel(keys, broker(store, project, keys.privateKey).handle, 3443)
 const app = createApi(store, project, channel.online)
+mountWeb(app)
 await app.listen({ host: '0.0.0.0', port: 3000 })
 console.info('Codify · 本地样本控制面已启动')
 process.on('SIGTERM', async () => {

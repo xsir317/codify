@@ -1,0 +1,57 @@
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const { strict: assert } = require('node:assert')
+const { mkdirSync } = require('node:fs')
+const { join } = require('node:path')
+const { tmpdir } = require('node:os')
+
+async function run() {
+  const baseURL = process.env.CODIFY_URL || 'http://127.0.0.1:4317'
+  const output = process.env.CODIFY_SCREENSHOTS || join(tmpdir(), 'codify-browser')
+  mkdirSync(output, { recursive: true })
+  const browser = await chromium.launch({
+    channel: process.env.BROWSER_CHANNEL || undefined,
+    headless: true,
+  })
+  try {
+    const page = await browser.newPage({
+      baseURL,
+      viewport: { width: 1440, height: 940 },
+      locale: 'zh-CN',
+    })
+    const failures = []
+    page.on('pageerror', (error) => failures.push(error.message))
+    page.setDefaultTimeout(10000)
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const shot = (name) => page.screenshot({ path: join(output, name + '.png'), fullPage: true })
+    const visible = async (text) => page.getByText(text, { exact: true }).first().waitFor()
+    await page.goto('/')
+    await button('发起任务').waitFor()
+    await shot('home')
+    await button('我的权限').click()
+    await page.getByRole('dialog').getByText('完整 Git 历史', { exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await button('发起任务').click()
+    await visible('排障结论')
+    await visible('99707ba')
+    await shot('full')
+    await button('切换演示身份').click()
+    await button('切换为 Bob').click()
+    await button('发起任务').click()
+    await visible('排障结论')
+    assert.ok((await page.locator('main').innerText()).includes('无法确认'))
+    assert.equal(await page.getByText('99707ba', { exact: true }).count(), 0)
+    await page.reload()
+    await visible('排障结论')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await shot('snapshot-mobile')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    assert.deepEqual(failures, [])
+    console.log('已核对双身份排障、刷新与移动视图', output)
+  } finally {
+    await browser.close()
+  }
+}
+run().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

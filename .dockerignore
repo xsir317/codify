@@ -6,6 +6,8 @@
 !apps/
 !apps/*/
 !apps/*/package.json
+!apps/web/index.html
+!apps/web/vite.config.ts
 !apps/*/src/
 !apps/*/src/**
 !apps/control-plane/drizzle/
