@@ -1,3 +1,4 @@
+import { contextService, profileInput, metricInput } from './profile.ts'
 import { requestStop } from './stop.ts'
 import { assetService } from './assets.ts'
 import { workKinds } from '../../../packages/shared/src/dispatch.ts'
@@ -202,5 +203,12 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     const role = await store.setTraining(project.id, manager, actorId, enabled)
     return { version: role.version }
   })
+  const context = contextService(store, project.id)
+  const profile = '/api/admin/projects/:project/context'
+  app.get(profile, async (req) => context.view(await admin(req)))
+  app.post(profile, async (req) => context.save(await admin(req), profileInput.parse(req.body)))
+  app.post('/api/projects/:project/metrics', async (req) =>
+    context.push(await admin(req), metricInput.parse(req.body)),
+  )
   return app
 }

@@ -1,3 +1,4 @@
+import { seedProfile } from './profile.ts'
 import { fileURLToPath } from 'node:url'
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
@@ -8,6 +9,7 @@ import { demoRoles } from './roles.ts'
 import { roleChanges, attempts, events, projects, revisions, roles, tasks } from './schema.ts'
 
 export type Store = ReturnType<typeof connect>
+export type Transaction = Parameters<Parameters<Store['db']['transaction']>[0]>[0]
 export function connect(url: string) {
   const client = postgres(url, { max: 8, onnotice: () => {} })
   const db = drizzle(client)
@@ -17,6 +19,7 @@ export function connect(url: string) {
     await migrate(db, { migrationsFolder: fileURLToPath(new URL('../drizzle', import.meta.url)) })
     await db.transaction(async (tx) => {
       await tx.insert(projects).values({ id: project.id, data: project }).onConflictDoNothing()
+      await seedProfile(tx, project.id)
       await tx
         .insert(roles)
         .values(

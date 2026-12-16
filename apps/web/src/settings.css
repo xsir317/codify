@@ -43,3 +43,52 @@ select {
 .owner-row b.user-name {
   margin-left: 0;
 }
+.profile fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.profile label {
+  display: block;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.profile textarea,
+.profile input:not([type='checkbox']) {
+  width: 100%;
+  margin: 6px 0 0;
+  font: inherit;
+  color: #1b2437;
+  line-height: 1.55;
+  padding: 9px 12px;
+  border: 1px solid #dce0ec;
+  border-radius: 9px;
+  background: #fbfcff;
+}
+.profile textarea {
+  resize: vertical;
+  min-height: 60px;
+  margin-bottom: 12px;
+}
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(166px, 100%), 1fr));
+  gap: 18px;
+  margin: 8px 0 18px;
+}
+.metric-grid span {
+  float: right;
+  font-size: 12px;
+}
+.metric-grid small {
+  display: block;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+.profile input[type='checkbox'] {
+  accent-color: #6753ea;
+  vertical-align: middle;
+}

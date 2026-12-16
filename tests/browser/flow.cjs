@@ -25,6 +25,22 @@ async function run() {
     const shot = (name) => page.screenshot({ path: join(output, name + '.png'), fullPage: true })
     const visible = async (text) => page.getByText(text, { exact: true }).first().waitFor()
     await page.goto('/')
+    if (process.argv.includes('profile')) {
+      await button('项目设置').click()
+      const field = page.getByLabel('全球峰值并发', { exact: true })
+      await field.waitFor()
+      const value = await field.inputValue()
+      await field.fill('6-4')
+      await button('保存画像').click()
+      await visible('请检查数值与区间上下界。')
+      await field.fill(value)
+      await button('保存画像').click()
+      await visible('已保存。新的评审将使用更新后的项目画像。')
+      await shot('profile')
+      assert.deepEqual(failures, [])
+      console.log('项目画像验证通过')
+      return
+    }
     if (process.argv.includes('stop')) {
       await button('发起任务').click()
       await button('取消任务').click()

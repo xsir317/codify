@@ -1,3 +1,4 @@
+import type { Profile, Metric, ContextSnapshot } from '../../../packages/shared/src/context.ts'
 import type { Draft, Ownership } from '../../../packages/shared/src/assets.ts'
 import { boolean, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import type {
@@ -71,4 +72,30 @@ export const roleChanges = pgTable('role_changes', {
   version: integer().notNull(),
   changedBy: text('changed_by').notNull(),
   pageDev: boolean('page_dev').notNull(),
+})
+export const profiles = pgTable('project_context', {
+  projectId: text('project_id').primaryKey(),
+  version: integer().notNull(),
+  profile: jsonb().$type<Profile>().notNull(),
+  metrics: jsonb().$type<Metric[]>().notNull(),
+  author: text().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+})
+export const metricEvents = pgTable(
+  'metric_events',
+  {
+    projectId: text('project_id').notNull(),
+    eventId: uuid('event_id').notNull(),
+    digest: text().notNull(),
+    actorId: text('actor_id').notNull(),
+    data: jsonb().$type<Metric>().notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.eventId] })],
+)
+export const snapshots = pgTable('context_snapshots', {
+  id: uuid().primaryKey(),
+  projectId: text('project_id').notNull(),
+  reviewId: uuid('review_id').notNull(),
+  data: jsonb().$type<ContextSnapshot>().notNull(),
 })
