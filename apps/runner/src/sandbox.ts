@@ -1,3 +1,4 @@
+import { extractImpact } from './impact.ts'
 import { chmodSync, chownSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -88,7 +89,8 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
     await job.progress('checking')
     const raw = JSON.parse(readPlain(output, m.sandbox.maxOutputBytes))
     failure = 'scope'
-    const inspection = inspectChanges(baseline, collect(root), scope)
+    const files = collect(root)
+    const inspection = inspectChanges(baseline, files, scope)
     if (!inspection.safe) throw new Error('越界修改')
     failure = 'invalid'
     check()
@@ -103,6 +105,7 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
         diagnosis: null,
         patch: {
           changes: inspection.changes,
+          impact: extractImpact(files, inspection.changes),
           exitCode: raw.exitCode,
           untested: ['真实接口', '浏览器兼容性'],
         },

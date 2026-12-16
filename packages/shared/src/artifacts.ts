@@ -1,3 +1,4 @@
+import type { Impact } from './review.ts'
 export interface Content {
   mode: '100644' | '100755'
   text: string
@@ -18,6 +19,7 @@ export type Inspection =
 
 export interface Patch {
   changes: Change[]
+  impact?: Impact
   exitCode: number | null
   untested: string[]
 }

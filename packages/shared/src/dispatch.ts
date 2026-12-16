@@ -13,7 +13,16 @@ export interface Target {
   baseCommitSha: string
   policyVersion: string
 }
-export const workKinds = ['diagnose', 'style', 'copy', 'price'] as const
+export const inventoryKinds = [
+  'global',
+  'regional',
+  'poll',
+  'realtime',
+  'local',
+  'cache',
+  'compat',
+] as const
+export const workKinds = ['diagnose', 'style', 'copy', 'price', ...inventoryKinds] as const
 export type Work = { kind: (typeof workKinds)[number] }
 export function filesFor(kind: Work['kind']) {
   return {
@@ -21,6 +30,13 @@ export function filesFor(kind: Work['kind']) {
     style: ['activity/page/style.css'],
     copy: ['activity/page/index.html'],
     price: ['pricing/discount.mjs'],
+    regional: ['activity/stock.mjs'],
+    global: ['activity/audience.json'],
+    realtime: ['activity/stock.mjs', 'activity/audience.json'],
+    poll: ['activity/stock.mjs', 'activity/audience.json'],
+    cache: ['activity/stock.mjs', 'activity/audience.json'],
+    local: ['activity/stock.mjs', 'activity/audience.json'],
+    compat: ['activity/stock-label.mjs'],
   }[kind]
 }
 export function supports(work: Work, scope: GitScope) {

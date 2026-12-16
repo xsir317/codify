@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const work = JSON.parse(process.argv[2]!)
 const html = readFileSync('activity/page/index.html', 'utf8')
@@ -12,5 +13,34 @@ if (work.kind === 'style') assert.match(style, /background: #5046df/)
 if (work.kind === 'copy') assert.match(html, /冬日限时特惠/)
 if (work.kind === 'price')
   assert.equal(readFileSync('pricing/discount.mjs', 'utf8').trim(), 'export const discount = 0.75')
+// Import only inside the unprivileged, networkless test process.
+if (work.kind === 'compat') {
+  const { label } = await import(pathToFileURL(join(process.cwd(), 'activity/stock-label.mjs')).href)
+  assert.equal(label({ available: 13 }), 13)
+}
+if (['global', 'regional', 'poll', 'realtime', 'local', 'cache'].includes(work.kind)) {
+  const { showStock } = await import(pathToFileURL(join(process.cwd(), 'activity/stock.mjs')).href)
+  const regions = JSON.parse(readFileSync('activity/audience.json', 'utf8')).regions
+  assert.deepEqual(regions, work.kind === 'regional' ? ['NZ', 'PT'] : ['*'])
+  let calls = 0
+  let tick: () => unknown = () => assert.fail('没有登记刷新')
+  let interval = 0
+  const read = showStock(work.kind === 'local' ? 42 : () => ++calls, (fn: () => unknown, ms: number) => {
+    tick = fn
+    interval = ms
+  })
+  assert.equal(interval, work.kind === 'cache' ? 60000 : 1000)
+  if (work.kind === 'local') assert.equal(tick(), 42)
+  else {
+    assert.equal(calls, 1)
+    if (work.kind === 'cache') {
+      assert.equal(read(), 1)
+      assert.equal(read(), 1)
+      assert.equal(calls, 1)
+    }
+    tick()
+    assert.equal(calls, 2)
+  }
+}
 // An actual temporary output, deliberately outside the checked tree.
 writeFileSync(join(process.env.TMPDIR!, 'test-cache'), 'ok')

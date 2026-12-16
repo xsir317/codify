@@ -14,7 +14,7 @@ const work = JSON.parse(process.argv[2]!)
 if (
   process.getuid?.() !== 1000 ||
   canWrite('.') ||
-  canWrite('activity/stock.mjs') ||
+  (['diagnose', 'style', 'copy', 'price'].includes(work.kind) && canWrite('activity/stock.mjs')) ||
   existsSync('/var/run/docker.sock') ||
   Object.values(networkInterfaces())
     .flat()
@@ -35,4 +35,21 @@ if (work.kind === 'diagnose') {
 } else if (work.kind === 'price') {
   if (canWrite('activity/page/index.html')) throw new Error('计价任务不得修改页面')
   writeFileSync('pricing/discount.mjs', 'export const discount = 0.75\n')
+} else if (work.kind === 'compat') {
+  writeFileSync('activity/stock-label.mjs', 'export const label = response => response.available\n')
+} else if (['global', 'regional', 'poll', 'realtime', 'local', 'cache'].includes(work.kind)) {
+  if (work.kind !== 'regional') writeFileSync('activity/audience.json', '{"regions":["*"]}\n')
+  if (work.kind !== 'global') {
+    const body =
+      work.kind === 'cache'
+        ? '  let cached\n  const refresh = () => { cached = request() }\n  refresh()\n  schedule(refresh, 60000)\n  return () => cached'
+        : work.kind === 'local'
+          ? '  schedule(() => current, 1000)'
+          : '  request()\n  schedule(() => request(), 1000)'
+    const param = work.kind === 'local' ? 'current' : 'request'
+    writeFileSync(
+      'activity/stock.mjs',
+      'export function showStock(' + param + ', schedule) {\n' + body + '\n}\n',
+    )
+  }
 } else throw new Error('未登记的样本任务')

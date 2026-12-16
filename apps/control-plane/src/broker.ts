@@ -34,6 +34,17 @@ const resultSchema = z.union([
       changes: z
         .array(z.strictObject({ path: z.string(), before: fileContent, after: fileContent }))
         .max(100),
+      impact: z
+        .union([
+          z.strictObject({ type: z.enum(['NONE', 'LOCAL']) }),
+          z.strictObject({ type: z.literal('CONTRACT'), evidence: z.null() }),
+          z.strictObject({
+            type: z.literal('READ'),
+            audience: z.enum(['regional', 'global']),
+            seconds: z.union([z.literal(1), z.literal(60)]),
+          }),
+        ])
+        .optional(),
       exitCode: z.number().int().nullable(),
       untested: z.array(z.string().max(100)).max(10),
     }),

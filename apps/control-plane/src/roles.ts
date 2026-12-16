@@ -47,7 +47,13 @@ export function scopeFor(role: Role, work: Work) {
     ? diagnosisScope(role)
     : compileScope(role.repo, {
         read: ['**'],
-        write: [work.kind === 'price' ? 'pricing/**' : 'activity/page/**'],
+        write: [
+          work.kind === 'price'
+            ? 'pricing/**'
+            : work.kind === 'style' || work.kind === 'copy'
+              ? 'activity/page/**'
+              : 'activity/**',
+        ],
       })
 }
 export function allowedWork(role: Role) {

@@ -9,6 +9,13 @@ export const titles: Record<CreateRequest['kind'], string> = {
   copy: '修改活动文案',
   mixed: '改按钮和计价',
   price: '修改计价规则',
+  regional: '小范围活动',
+  global: '开放全球活动',
+  realtime: '展示实时库存',
+  poll: '全球每秒回源',
+  local: '刷新本地数据',
+  cache: '缓存 60 秒',
+  compat: '调整库存字段',
   production: '写入线上数据',
 }
 export type Member = { actorId: string; name: string; title: string }
