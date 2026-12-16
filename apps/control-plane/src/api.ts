@@ -1,0 +1,87 @@
+import { randomUUID } from 'node:crypto'
+import Fastify, { type FastifyRequest } from 'fastify'
+import { z } from 'zod'
+import type { Project } from '../../../packages/shared/src/model.ts'
+import type { Store } from './store.ts'
+import { demoRoles, diagnosisScope } from './roles.ts'
+import { createTask } from './tasks.ts'
+
+class ApiError extends Error {
+  statusCode: number
+  constructor(code: number, message: string) {
+    super(message)
+    this.statusCode = code
+  }
+}
+
+const taskInput = z.strictObject({
+  projectId: z.string(),
+  kind: z.literal('diagnose'),
+  instruction: z.string().trim().min(1).max(1000),
+})
+
+export function createApi(store: Store, project: Project, online: () => boolean) {
+  const app = Fastify({ bodyLimit: 32768, logger: false })
+  // Deliberately local demo identities. Neither task bodies nor URL parameters
+  // can promote a session, and no node credential is accepted here.
+  const sessions = new Map<string, { actorId: string; until: number }>()
+  const sessionKey = (req: FastifyRequest) =>
+    req.headers.cookie?.match(/(?:^|; *)codify=([a-f0-9-]+)/)?.[1] ?? ''
+  async function member(req: FastifyRequest) {
+    const session = sessions.get(sessionKey(req))
+    if (!session || session.until <= Date.now()) throw new ApiError(401, '请先选择演示身份')
+    const role = await store.getRole(project.id, session.actorId)
+    if (!role?.active) throw new ApiError(403, '当前身份已停用')
+    return role
+  }
+  app.setErrorHandler((error, req, reply) => {
+    if (error instanceof ApiError) return reply.code(error.statusCode).send({ message: error.message })
+    if (error instanceof z.ZodError || (error as { statusCode?: number }).statusCode === 400)
+      return reply.code(400).send({ message: '请求内容无效，请检查后重试' })
+    return reply.code(409).send({ message: '任务或权限已变化，请刷新后重试' })
+  })
+  app.addHook('onRequest', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store').header('X-Content-Type-Options', 'nosniff')
+    if (
+      req.method !== 'GET' &&
+      req.headers.origin &&
+      req.headers.origin !== 'http://' + req.headers.host
+    )
+      throw new ApiError(403, '不接受跨站请求')
+  })
+  app.get('/health', async () => ({ ok: true, runner: online() }))
+  app.get('/api/demo', async () =>
+    Object.values(demoRoles).map(({ actorId, name, title }) => ({ actorId, name, title })),
+  )
+  app.post('/api/session', async (req, reply) => {
+    const { actorId } = z.strictObject({ actorId: z.string() }).parse(req.body)
+    const member = await store.getRole(project.id, actorId)
+    if (!member?.active) throw new ApiError(403, '演示身份不可用')
+    sessions.delete(sessionKey(req))
+    for (const [key, value] of sessions) if (value.until <= Date.now()) sessions.delete(key)
+    const sid = randomUUID()
+    sessions.set(sid, { actorId, until: Date.now() + 8 * 3600_000 })
+    reply.header('Set-Cookie', 'codify=' + sid + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800')
+    return { actorId }
+  })
+  app.get('/api/me', async (req) => {
+    const { actorId, name, title, ...role } = await member(req)
+    return {
+      actorId,
+      name,
+      title,
+      project: { id: project.id, name: project.name },
+      scope: diagnosisScope({ ...role, actorId, name, title }),
+      online: online(),
+    }
+  })
+  app.post('/api/tasks', async (req, reply) => {
+    const role = await member(req)
+    const { projectId, ...input } = taskInput.parse(req.body)
+    if (projectId !== project.id) throw new ApiError(403, '项目不可用')
+    const task = createTask(project, role, input)
+    await store.create(task)
+    return reply.code(201).send({ id: task.id, status: task.status })
+  })
+  return app
+}

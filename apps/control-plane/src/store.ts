@@ -20,7 +20,11 @@ export function connect(url: string) {
       await tx
         .insert(roles)
         .values(
-          Object.values(demoRoles).map((r) => ({ projectId: project.id, actorId: r.actorId, data: {...r,projectId:project.id} })),
+          Object.values(demoRoles).map((r) => ({
+            projectId: project.id,
+            actorId: r.actorId,
+            data: { ...r, projectId: project.id },
+          })),
         )
         .onConflictDoNothing()
     })
@@ -91,16 +95,14 @@ export function connect(url: string) {
   }
   async function insert(tx: Tx, task: Task) {
     const { id, projectId, actorId, status, createdAt } = task
-    await tx
-      .insert(tasks)
-      .values({
-        id,
-        projectId,
-        actorId,
-        status,
-        createdAt: new Date(createdAt),
-        version: task.events.length,
-      })
+    await tx.insert(tasks).values({
+      id,
+      projectId,
+      actorId,
+      status,
+      createdAt: new Date(createdAt),
+      version: task.events.length,
+    })
     await append(tx, task)
   }
 

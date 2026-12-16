@@ -1,0 +1,33 @@
+import type { Dispatch, Target } from './dispatch.ts'
+import type { RunResult, Step } from './model.ts'
+
+export type NodeAction =
+  | { type: 'next' }
+  | { type: 'accept' | 'started'; target: Target }
+  | { type: 'progress'; target: Target; seq: number; step: Step }
+  | { type: 'result'; target: Target; result: RunResult }
+  | { type: 'decline'; target: Target }
+export type Reply =
+  | { type: 'idle' | 'ok' | 'stop' }
+  | { type: 'dispatch'; target: Target; packet: Dispatch }
+  | { type: 'start'; until: number }
+
+export interface Envelope<T> {
+  version: 1
+  sessionId: string
+  id: string
+  sentAt: number
+  data: T
+}
+export function checkEnvelope(envelope: Envelope<unknown>, sessionId: string, now: number) {
+  if (
+    envelope.version !== 1 ||
+    envelope.sessionId !== sessionId ||
+    !Number.isFinite(envelope.sentAt) ||
+    Math.abs(now - envelope.sentAt) > 15000 ||
+    typeof envelope.id !== 'string' ||
+    !envelope.id ||
+    envelope.id.length > 64
+  )
+    throw new Error('执行会话或时效不匹配')
+}
