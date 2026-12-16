@@ -1,0 +1,43 @@
+import type { Project, Role } from '../../../packages/shared/src/model.ts'
+import { compileScope, type RepoGrant } from '../../../packages/shared/src/scope.ts'
+
+export const demoProject = (baseCommitSha: string): Project => ({
+  id: 'order-center',
+  name: '订单中心',
+  baseCommitSha,
+  policyVersion: 1,
+})
+
+function member(actorId: string, name: string, title: string, repo: RepoGrant): Role {
+  return {
+    actorId,
+    name,
+    title,
+    projectId: 'order-center',
+    active: true,
+    version: 1,
+    repo,
+    canCreate: true,
+    observe: true,
+  }
+}
+const limited = { read: ['activity/**'], write: [], history: false }
+const full = { read: ['**'], write: [], history: true }
+export const demoRoles = {
+  bob: member('bob', 'Bob', '新人 · 只读', limited),
+  lin: member('lin', '林夏', '产品经理', { ...limited, write: ['activity/page/**'] }),
+  carol: member('carol', 'Carol', '测试工程师', limited),
+  alice: member('alice', 'Alice', '研发负责人', { ...full, write: ['pricing/**'] }),
+  dave: member('dave', 'Dave', '库存技术负责人', { ...full, write: ['activity/**'] }),
+} satisfies Record<string, Role>
+
+export function assertMember(project: Project, role: Role, actorId: string) {
+  if (!role.active || role.projectId !== project.id || role.actorId !== actorId)
+    throw new Error('当前项目授权不可用')
+}
+export function policyVersion(project: Project, role: Role) {
+  return project.policyVersion + '.' + role.version
+}
+export function diagnosisScope(role: Role) {
+  return compileScope(role.repo, { read: ['**'], write: [] })
+}
