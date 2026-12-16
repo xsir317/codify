@@ -128,11 +128,16 @@ export async function submitIn(
   actorId: string,
   request: CreateRequest,
   reviewer?: Reviewer,
+  origin?: Task['workflow']['origin'],
 ) {
   const project = await store.getProject(projectId, tx)
   const owner = await store.getRole(projectId, actorId, tx)
   if (!project || !owner?.active || !owner.canCreate) throw new Error('无权创建任务')
   const task = createTask(project, owner, request)
+  if (origin) {
+    task.workflow.origin = origin
+    note(task, '已按接手人的身份和目标新建关联任务', 'human')
+  }
   if (task.status === 'REVIEWING') await evaluateStep(tx, task, owner, reviewer)
   await store.insert(tx, task)
   return task

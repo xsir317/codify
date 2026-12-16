@@ -1,3 +1,4 @@
+import { senderView } from './handoff-state.ts'
 import { draft, downloadable, preview, canShare } from './artifacts.ts'
 import { titles, type TaskSummary, type TaskView } from '../../../packages/shared/src/views.ts'
 import type { Role, Task } from '../../../packages/shared/src/model.ts'
@@ -63,7 +64,7 @@ export function projectTask(task: Task, viewer: Role): TaskView {
       required: result?.required ?? [],
       createdAt,
     })),
-    handoff: task.workflow.handoff,
+    handoff: task.workflow.handoff ? senderView(task.workflow.handoff) : undefined,
     historyMode: full ? 'full' : 'snapshot',
     workspaceMode: initial.workspaceMode,
     conclusion,

@@ -1,3 +1,4 @@
+import { createDraft } from './handoff-state.ts'
 import { seedProfile } from './profile.ts'
 import { fileURLToPath } from 'node:url'
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
@@ -48,6 +49,9 @@ export function connect(url: string) {
     const [row] = await (lock ? query.for('update') : query)
     if (!row) return
     const { version, createdAt, ...head } = row
+    // Existing M2 demo drafts only stored the recipient and id.
+    if (head.workflow.handoff && !head.workflow.handoff.version)
+      head.workflow.handoff = createDraft(head.workflow.handoff.id)
     const revs = await tx
       .select()
       .from(revisions)

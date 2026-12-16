@@ -109,3 +109,11 @@
 .review-panel p {
   overflow-wrap: anywhere;
 }
+.review-form .modal-inner input {
+  display: block;
+  margin-top: 6px;
+  padding: 10px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}

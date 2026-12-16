@@ -1,0 +1,131 @@
+import { and, eq, sql, desc, or } from 'drizzle-orm'
+import type { Role, TaskStatus } from '../../../packages/shared/src/model.ts'
+import type { HandoffItem } from '../../../packages/shared/src/views.ts'
+import type { Store, Transaction } from './store.ts'
+import { tasks } from './schema.ts'
+import { authorize, note } from './tasks.ts'
+import { submitIn } from './workflow.ts'
+import {
+  changeHandoff,
+  createDraft,
+  senderOnly,
+  senderView,
+  type HandoffAction,
+} from './handoff-state.ts'
+
+export class HandoffDenied extends Error {}
+const canTake = (role?: Role) =>
+  !!role?.active && authorize(role, { kind: 'price', instruction: '' }).decision === 'ALLOW'
+const messages = {
+  EDIT: '发起人更新了私有交接草稿',
+  SEND: '发起人已确认发送计价需求给 Alice',
+  WITHDRAW: '发起人已撤回计价提案',
+  ACCEPT: 'Alice 已用自己的权限新建计价任务',
+  DECLINE: 'Alice 已退回提案，请查看反馈',
+  FINISH: 'Alice 已反馈处理结果，交接结束',
+  EXTERNAL: 'Alice 已登记外部处理结果，交接结束',
+}
+async function progress(
+  tx: Transaction,
+  projectId: string,
+  handoffId: string,
+  childId: string,
+  recipient: string,
+) {
+  const [child] = await tx
+    .select({ status: tasks.status })
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.id, childId),
+        eq(tasks.projectId, projectId),
+        eq(tasks.actorId, recipient),
+        sql`${tasks.workflow}->'origin'->>'handoffId' = ${handoffId}`,
+      ),
+    )
+  return child?.status
+}
+export async function handoffList(store: Store, actor: Role): Promise<HandoffItem[]> {
+  return store.db.transaction(async (tx) => {
+    const viewer = await store.getRole(actor.projectId, actor.actorId, tx)
+    if (!viewer?.active) throw new HandoffDenied()
+    const incoming = canTake(viewer)
+    const rows = await tx
+      .select()
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.projectId, actor.projectId),
+          sql`${tasks.workflow}->'handoff' is not null`,
+          or(
+            eq(tasks.actorId, actor.actorId),
+            incoming ? sql`${tasks.workflow}->'handoff'->>'recipient' = ${actor.actorId}` : undefined,
+          ),
+        ),
+      )
+      .orderBy(desc(tasks.createdAt))
+    const names = new Map<string, string>()
+    const items: HandoffItem[] = []
+    for (const row of rows) {
+      const data = row.workflow.handoff!
+      const h = data.version ? data : createDraft(data.id)
+      const mine = row.actorId === actor.actorId
+      if (!mine && (!incoming || h.recipient !== actor.actorId || !h.sentAt || h.status === 'WITHDRAWN'))
+        continue
+      if (!names.has(row.actorId))
+        names.set(row.actorId, (await store.getRole(row.projectId, row.actorId, tx))?.name ?? '成员')
+      items.push({
+        ...(mine ? { ...senderView(h), parentId: row.id } : h),
+        mine,
+        requester: names.get(row.actorId)!,
+        progress: h.childId
+          ? await progress(tx, row.projectId, h.id, h.childId, h.recipient)
+          : undefined,
+      })
+    }
+    return items
+  })
+}
+
+export async function handleHandoff(store: Store, actor: Role, id: string, input: HandoffAction) {
+  const [row] = await store.db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(eq(tasks.projectId, actor.projectId), sql`${tasks.workflow}->'handoff'->>'id'=${id}`))
+  if (!row) throw new HandoffDenied()
+  return store.change(row.id, async (task, p, owner, tx) => {
+    const draft = task.workflow.handoff
+    if (!draft || draft.id !== id || p.id !== actor.projectId) throw new HandoffDenied()
+    const sending = senderOnly(input.action)
+    if (actor.actorId !== (sending ? owner.actorId : draft.recipient)) throw new HandoffDenied()
+    if (sending && (!owner.active || (!owner.canCreate && input.action !== 'WITHDRAW')))
+      throw new HandoffDenied()
+    if (!sending || input.action === 'SEND') {
+      const recipient = await store.getRole(p.id, draft.recipient, tx)
+      if (!canTake(recipient)) throw new HandoffDenied()
+    }
+    let childId: string | undefined
+    if (input.action === 'ACCEPT') {
+      if (draft.version !== input.version || draft.status !== 'SENT') throw new Error('提案已变化')
+      const child = await submitIn(
+        tx,
+        store,
+        p.id,
+        actor.actorId,
+        { kind: 'price', instruction: input.instruction },
+        undefined,
+        { taskId: task.id, handoffId: id },
+      )
+      childId = child.id
+    }
+    if (input.action === 'FINISH') {
+      const status = draft.childId && (await progress(tx, p.id, id, draft.childId, draft.recipient))
+      const reportable: TaskStatus[] = ['READY', 'COMPLETED', 'FAILED', 'BLOCKED', 'CANCELLED']
+      if (!status || !reportable.includes(status)) throw new Error('关联任务尚无结果')
+    }
+    const updated = changeHandoff(draft, sending ? 'sender' : 'recipient', input, childId)
+    task.workflow.handoff = updated
+    note(task, messages[input.action], 'human')
+    return sending ? senderView(updated) : updated
+  })
+}

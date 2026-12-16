@@ -11,13 +11,18 @@ import {
 } from 'lucide-react'
 import type { TaskStatus } from '../../../packages/shared/src/model.ts'
 
-export async function request<T>(url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function request<T>(
+  url: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  method: 'POST' | 'PATCH' = 'POST',
+): Promise<T> {
   const res = await fetch('/api/' + url, {
     signal,
     ...(body === undefined
       ? {}
       : {
-          method: 'POST',
+          method,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         }),
@@ -53,7 +58,7 @@ const statuses: Record<TaskStatus, string> = {
   RUNNING: '执行中',
   CHECKING: '检查中',
   PAUSED: '已暂停',
-  ESCALATED: '需要协作',
+  ESCALATED: '原任务未派单',
   AWAITING_SCOPE: '等待范围确认',
   WAITING_EVIDENCE: '等待补证',
   AWAITING_REVISION: '等待发起人修订',

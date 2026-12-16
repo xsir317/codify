@@ -52,7 +52,19 @@ export type Access = {
   reason: string
 }
 export type ScopeChoice = 'INDEPENDENT' | 'RESOLVED'
+export interface Handoff {
+  id: string
+  version: number
+  recipient: 'alice'
+  proposal: string
+  status: 'DRAFT' | 'SENT' | 'ACCEPTED' | 'DECLINED' | 'DONE' | 'WITHDRAWN'
+  sentAt?: string
+  childId?: string
+  feedback?: string
+  reference?: string
+}
 export interface Workflow {
+  origin?: { taskId: string; handoffId: string }
   observation?: { revisionId: string; publishedAt: string }
   appeals?: { holdId: string; revisionId: string; actorId: string; evidence: string; at: string }[]
   evidence?: {
@@ -68,7 +80,7 @@ export interface Workflow {
   reviews?: Review[]
   holds?: Hold[]
   scope?: { choice: ScopeChoice; revisionId: string; at: string; actorId: string }
-  handoff?: { id: string; status: 'DRAFT'; recipient: 'alice' }
+  handoff?: Handoff
 }
 export interface Revision {
   parentId?: string

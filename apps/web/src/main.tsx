@@ -1,3 +1,5 @@
+import { Collaboration } from './handoffs.tsx'
+import { followTask } from '../../../packages/shared/src/views.ts'
 import { Observations } from './patch.tsx'
 import { Alerts } from './holds.tsx'
 import type { AlertItem } from '../../../packages/shared/src/review.ts'
@@ -6,6 +8,7 @@ import { Settings } from './settings.tsx'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  MessagesSquare,
   Eye,
   Box,
   ClipboardCheck,
@@ -213,7 +216,7 @@ function Workspace({
           ),
         )
         setError('')
-        if (terminal(item.status)) {
+        if (!followTask(item)) {
           source?.close()
           void refresh()
         }
@@ -270,6 +273,10 @@ function Workspace({
           >
             <Eye size={18} />
             任务观摩
+          </button>
+          <button className={route === 'handoffs' ? 'selected' : ''} onClick={() => open('handoffs')}>
+            <MessagesSquare size={18} />
+            协作请求
           </button>
           <button onClick={() => setModal('project')}>
             <FolderGit2 size={18} />
@@ -363,7 +370,9 @@ function Workspace({
               {error}
             </div>
           )}
-          {route === 'observations' ? (
+          {route === 'handoffs' ? (
+            <Collaboration open={openTask} />
+          ) : route === 'observations' ? (
             <Observations />
           ) : route === 'alerts' && me.canDecide ? (
             <Alerts items={alerts} refresh={checkAlerts} />

@@ -1,6 +1,7 @@
+import { terminal } from './model.ts'
 import type { PublicReview } from './review.ts'
 import type { PagePreview, Patch } from './artifacts.ts'
-import type { CreateRequest, Workflow, Access, Diagnosis, TaskEvent, TaskStatus } from './model.ts'
+import type { CreateRequest, Handoff, Access, Diagnosis, TaskEvent, TaskStatus } from './model.ts'
 import type { GitScope } from './scope.ts'
 import type { Work } from './dispatch.ts'
 
@@ -52,6 +53,12 @@ export interface Observed {
   at: string
   checksPassed: boolean
 }
+export interface HandoffItem extends Handoff {
+  mine: boolean
+  requester: string
+  progress?: TaskStatus
+  parentId?: string
+}
 export interface TaskView extends TaskSummary {
   baseCommitSha: string
   canDownload: boolean
@@ -70,7 +77,7 @@ export interface TaskView extends TaskSummary {
     revisionId: string
   }[]
   access?: Access
-  handoff?: Workflow['handoff']
+  handoff?: Omit<Handoff, 'childId'>
   historyMode: GitScope['historyMode']
   workspaceMode: GitScope['workspaceMode']
   conclusion: string
@@ -99,4 +106,10 @@ export interface EvidenceRequest {
   title: string
   subject: string
   required: string[]
+}
+export function followTask(item: TaskView) {
+  return (
+    !terminal(item.status) ||
+    !!(item.handoff && ['DRAFT', 'SENT', 'ACCEPTED'].includes(item.handoff.status))
+  )
 }

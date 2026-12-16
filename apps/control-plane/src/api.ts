@@ -1,3 +1,5 @@
+import { handoffList, handleHandoff, HandoffDenied } from './handoffs.ts'
+import { draftInput, handoffInput } from './handoff-state.ts'
 import { canShare, publicPreview, unified, draft } from './artifacts.ts'
 import { confirmScope, current, note, requireCurrent } from './tasks.ts'
 import { readable } from '../../../packages/shared/src/scope.ts'
@@ -12,6 +14,7 @@ import { workKinds } from '../../../packages/shared/src/dispatch.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { terminal } from '../../../packages/shared/src/model.ts'
+import { followTask } from '../../../packages/shared/src/views.ts'
 import { eventFrame, projectTask, taskSummary } from './views.ts'
 import Fastify, { type FastifyRequest } from 'fastify'
 import { z } from 'zod'
@@ -48,6 +51,8 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     return role
   }
   app.setErrorHandler((error, req, reply) => {
+    if (error instanceof HandoffDenied)
+      return reply.code(403).send({ message: '当前身份无法处理此交接' })
     if (error instanceof DecisionDenied) return reply.code(403).send({ message: '无权裁决本次预警' })
     if (error instanceof ApiError) return reply.code(error.statusCode).send({ message: error.message })
     if (error instanceof z.ZodError || (error as { statusCode?: number }).statusCode === 400)
@@ -123,6 +128,15 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     return entries.flatMap((t) => (t ? [taskSummary(t)] : []))
   })
   app.get('/api/tasks/:id', view)
+  app.get('/api/handoffs', async (req) => handoffList(store, await member(req)))
+  app.patch('/api/handoffs/:id', async (req) => {
+    const { id } = z.object({ id: z.uuid() }).parse(req.params)
+    return handleHandoff(store, await member(req), id, { action: 'EDIT', ...draftInput.parse(req.body) })
+  })
+  app.post('/api/handoffs/:id/actions', async (req) => {
+    const { id } = z.object({ id: z.uuid() }).parse(req.params)
+    return handleHandoff(store, await member(req), id, handoffInput.parse(req.body))
+  })
   app.get('/api/observations', async (req) => {
     const role = await member(req)
     if (
@@ -309,7 +323,7 @@ export function createApi(store: Store, project: Project, online: () => boolean)
           stream.write(': ping\n\n')
           heartbeat = Date.now()
         }
-        if (terminal(current.status)) break
+        if (!followTask(current)) break
         await delay(350)
         if (!stream.destroyed) current = await view(req)
       }

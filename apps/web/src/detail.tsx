@@ -1,3 +1,4 @@
+import { Proposal } from './handoffs.tsx'
 import { Respond, Previous } from './revise.tsx'
 import { Reviews } from './review.tsx'
 import { terminal } from '../../../packages/shared/src/model.ts'
@@ -50,7 +51,7 @@ export function Timeline({ task }: { task: TaskView }) {
           </li>
         ))}
       </ol>
-      {task.events.length > 4 && (
+      {(all || task.events.length > events.length) && (
         <button className="quiet toggle" onClick={() => setAll(!all)}>
           {all ? '收起记录' : '查看完整记录'}
           <ChevronDown size={15} className={all ? 'rotate' : ''} />
@@ -157,11 +158,8 @@ export function Detail({
             {(task.canObserve || task.observing) && <Share task={task} />}
           </section>
           {task.status === 'AWAITING_SCOPE' && <ScopePanel task={task} />}
-          {task.handoff?.status === 'DRAFT' && (
-            <section className="panel">
-              <h3>计价需求 · 草稿未发送</h3>
-              <p>建议由 Alice 接手。确认页面范围不会发送计价需求。</p>
-            </section>
+          {task.handoff && (
+            <Proposal key={task.handoff.id + task.handoff.version} value={task.handoff} />
           )}
           <Reviews task={task} />
           {task.advice.map((a) => (
@@ -237,7 +235,7 @@ export function Detail({
             </section>
           )}
           {task.patch && <PatchPanel task={task} patch={task.patch} />}
-          {!task.conclusion && !task.patch && (
+          {!task.conclusion && !task.patch && task.status !== 'ESCALATED' && (
             <section className="panel">
               <h3>当前进度</h3>
               <p>{task.events.at(-1)?.message}</p>

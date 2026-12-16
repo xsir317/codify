@@ -17,10 +17,10 @@ export async function setup(t: TestContext) {
   async function as(actorId: string) {
     const session = await app.inject({ method: 'POST', url: '/api/session', payload: { actorId } })
     const cookie = String(session.headers['set-cookie']).split(';')[0]!
-    return async (url: string, payload?: object) =>
+    return async (url: string, payload?: object, method?: 'PATCH') =>
       app.inject({
         url: '/api/' + url,
-        method: payload ? 'POST' : 'GET',
+        method: method ?? (payload ? 'POST' : 'GET'),
         headers: { cookie },
         ...(payload ? { payload } : {}),
       })

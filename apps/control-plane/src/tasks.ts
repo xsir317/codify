@@ -1,3 +1,4 @@
+import { createDraft } from './handoff-state.ts'
 import { allowedByReview } from './authority.ts'
 import { randomUUID, type KeyObject } from 'node:crypto'
 import { makeDispatch, filesFor, supports } from '../../../packages/shared/src/dispatch.ts'
@@ -149,7 +150,7 @@ export function createTask(project: Project, role: Role, request: CreateRequest)
   note(task, '已提交任务', 'human')
   transition(task, 'REVIEWING', '正在核对项目权限与可读范围')
   if (access.decision === 'PARTIAL_ALLOW' || access.decision === 'ESCALATE_COLLAB') {
-    task.workflow.handoff = { id: randomUUID(), status: 'DRAFT', recipient: 'alice' }
+    task.workflow.handoff = createDraft()
   }
   if (access.decision === 'ALLOW') {
     if (access.work?.kind === 'diagnose') transition(task, 'QUEUED', '已核对只读排障范围')
