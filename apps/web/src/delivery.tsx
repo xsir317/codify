@@ -24,6 +24,21 @@ export function DeliveryPanel({ task }: { task: TaskView }) {
             : d.commit
               ? '已创建特性分支'
               : '正在核对本地分支'
+  async function recover(action: 'CHECK' | 'RETRY') {
+    if (!d || busy) return
+    wait(true)
+    fail('')
+    try {
+      await request('tasks/' + task.id + '/deliveries/' + d.id + '/recover', {
+        action,
+        version: task.version,
+      })
+    } catch (e) {
+      fail(message(e))
+    } finally {
+      wait(false)
+    }
+  }
   async function deliver() {
     wait(true)
     fail('')
@@ -36,6 +51,7 @@ export function DeliveryPanel({ task }: { task: TaskView }) {
     } catch (e) {
       fail(message(e))
       show(false)
+    } finally {
       wait(false)
     }
   }
@@ -82,6 +98,22 @@ export function DeliveryPanel({ task }: { task: TaskView }) {
             ? task.events.at(-1)?.message
             : '特性分支保存在本机，PR 为模拟记录，主干保持不变。'}
       </p>
+      {d?.phase === 'UNKNOWN' && (
+        <div className="actions">
+          <small>仅核对已发生的操作，暂不重试。</small>
+          <button className="secondary" disabled={busy} onClick={() => recover('CHECK')}>
+            核对实际结果
+          </button>
+        </div>
+      )}
+      {d?.phase === 'RETRY' && (
+        <div className="actions">
+          <small>{d.commit ? '分支已经创建，尚未找到模拟 PR。' : '已核对目标分支不存在。'}</small>
+          <button className="primary" disabled={busy} onClick={() => recover('RETRY')}>
+            {d.commit ? '只重试创建 PR' : '重试创建分支'}
+          </button>
+        </div>
+      )}
       {task.canDeliver && (
         <div className="actions">
           <small>

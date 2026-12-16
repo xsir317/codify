@@ -85,7 +85,14 @@ export function Status({ value, compact = false }: { value: TaskStatus; compact?
     red: AlertCircle,
     muted: CircleDashed,
     amber: PauseCircle,
-    purple: value === 'QUEUED' ? Clock3 : LoaderCircle,
+    purple:
+      value === 'READY'
+        ? CheckCircle2
+        : value === 'ESCALATED'
+          ? CircleDashed
+          : value === 'QUEUED'
+            ? Clock3
+            : LoaderCircle,
   }[tone]
   return (
     <span className={(compact ? 'status-icon ' : 'badge ') + tone} aria-label={statuses[value]}>

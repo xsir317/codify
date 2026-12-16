@@ -113,6 +113,7 @@ function receipt(
   const { step, commandId, commit, finding } = action
   const expected = delivery.command
   if (
+    (finding !== 'UNKNOWN' || delivery.phase !== 'ISSUED') &&
     delivery.receipts.some(
       (r) =>
         r.commandId === commandId && r.commit === commit && r.step === step && r.finding === finding,
@@ -233,4 +234,38 @@ export function deliveryService(store: Store, projectId: string, key: KeyObject)
     })
   }
   return { next, handle }
+}
+export function recoverDelivery(
+  store: Store,
+  actor: Role,
+  id: string,
+  deliveryId: string,
+  version: number,
+  action: 'CHECK' | 'RETRY',
+) {
+  return store.change(id, async (task, p, owner, tx) => {
+    if (task.actorId !== actor.actorId || p.id !== actor.projectId || !owner.active)
+      throw new DeliveryDenied()
+    const d = task.workflow.delivery
+    if (
+      !d ||
+      d.spec.deliveryId !== deliveryId ||
+      task.status !== 'DELIVERING' ||
+      task.events.length !== version
+    )
+      throw new Error('交付已变化')
+    if (action === 'CHECK') {
+      if (!d.command || d.phase !== 'UNKNOWN') throw new Error('无需核对')
+      d.phase = 'ISSUED'
+      note(task, '发起人要求核对已有交付结果，本次不签发新指令', 'human')
+    } else {
+      if (d.phase !== 'RETRY' || d.command || d.cancelRequested) throw new Error('未确认上一步结果')
+      const job = buildJob(task, p, owner, d.spec.deliveryId, d.spec.createdAt)
+      if (!isDeepStrictEqual(job.spec, d.spec) || !(await validGate(store, tx, task, owner, 'CHANGE')))
+        throw new Error('交付条件已变化')
+      d.phase = 'PENDING'
+      note(task, d.pushed ? '发起人确认只重试创建模拟 PR' : '发起人确认重试尚未创建的特性分支', 'human')
+    }
+    return { deliveryId }
+  })
 }

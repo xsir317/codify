@@ -1,4 +1,4 @@
-import { requestDelivery, DeliveryDenied } from './deliveries.ts'
+import { requestDelivery, recoverDelivery, DeliveryDenied } from './deliveries.ts'
 import { handoffList, handleHandoff, HandoffDenied } from './handoffs.ts'
 import { draftInput, handoffInput } from './handoff-state.ts'
 import { canShare, publicPreview, unified, draft } from './artifacts.ts'
@@ -304,6 +304,14 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     const result = await requestDelivery(store, role, id, version, revisionId)
     if (!result) return reply.code(409).send({ message: '交付依据已变化，请查看最新核验结果后再确认' })
     return reply.code(202).send({ deliveryId: result })
+  })
+  app.post('/api/tasks/:id/deliveries/:deliveryId/recover', async (req, reply) => {
+    const role = await member(req)
+    const { id, deliveryId } = z.object({ id: z.uuid(), deliveryId: z.uuid() }).parse(req.params)
+    const { version, action } = z
+      .strictObject({ version: z.number().int(), action: z.enum(['CHECK', 'RETRY']) })
+      .parse(req.body)
+    return reply.code(202).send(await recoverDelivery(store, role, id, deliveryId, version, action))
   })
   app.post('/api/tasks/:id/cancel', async (req) => {
     const actor = await member(req)

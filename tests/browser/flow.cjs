@@ -36,6 +36,51 @@ async function run() {
       await button('发起任务').click()
       await page.waitForURL('**/#task/*')
     }
+    if (process.argv.includes('recovery')) {
+      await switchTo('林夏')
+      await start('调整按钮样式')
+      await visible('改动差异')
+      const id = page.url().split('/').at(-1)
+      const view = await (await page.request.get('/api/tasks/' + id)).json()
+      const seen = []
+      const d = { ...view.deliveryPlan, id: 'local-recovery', commit: 'a'.repeat(40) }
+      const url = '/api/tasks/' + id + '/deliveries/' + d.id + '/recover'
+      await page.route('**' + url, async (route) => {
+        seen.push(route.request().postDataJSON())
+        await route.fulfill({ status: 202, json: { deliveryId: d.id } })
+      })
+      for (const [phase, buttonName, action] of [
+        ['UNKNOWN', '核对实际结果', 'CHECK'],
+        ['RETRY', '只重试创建 PR', 'RETRY'],
+      ]) {
+        const events = '**/api/tasks/' + id + '/events'
+        const display = {
+          ...view,
+          status: 'DELIVERING',
+          deliveryPlan: undefined,
+          canDeliver: false,
+          delivery: { ...d, phase },
+        }
+        await page.route(events, (route) =>
+          route.fulfill({
+            contentType: 'text/event-stream',
+            body: 'event: task\ndata: ' + JSON.stringify(display) + '\n\n',
+          }),
+        )
+        await page.reload()
+        await button(buttonName).waitFor()
+        assert.equal(await button('创建本地 PR').count(), 0)
+        if (phase === 'UNKNOWN') assert.equal(await button('只重试创建 PR').count(), 0)
+        const response = page.waitForResponse('**' + url)
+        await button(buttonName).click()
+        await response
+        assert.deepEqual(seen.at(-1), { action, version: view.version })
+        await page.unroute(events)
+      }
+      assert.deepEqual(failures, [])
+      console.log('模拟未知与缺失回执的两种浏览器恢复操作通过')
+      return
+    }
     if (process.argv.includes('delivery')) {
       await switchTo('林夏')
       await start('修改活动文案')
