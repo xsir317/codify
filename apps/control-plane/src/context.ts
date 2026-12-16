@@ -127,6 +127,7 @@ function rate(metric: Metric, now: number): Rated {
 }
 
 interface Capture {
+  reads?: ContextSnapshot['reads']
   projectId: string
   reviewId: string
   profile: Profile
@@ -161,6 +162,7 @@ export function freezeContext(input: Capture): ContextSnapshot {
     description: profile.description,
     constraint: profile.constraint,
     policyVersion: 'sample-v1',
+    reads: structuredClone(input.reads ?? []),
     metrics,
     selected,
     missingKeys: required.filter((k) => !selected[k]),

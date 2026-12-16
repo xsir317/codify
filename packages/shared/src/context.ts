@@ -31,6 +31,7 @@ export function quantityText(value: Quantity) {
       : value.low + '-' + value.high
 }
 export interface Profile {
+  mcp?: boolean
   description: string
   constraint: string
   values: Record<Slot, string>
@@ -58,7 +59,16 @@ export interface Metric {
 }
 export type Quality = 'USABLE' | 'STALE' | 'UNVERIFIED' | 'CONFLICT' | 'MISSING'
 export type Rated = Metric & { quality: Quality; qualityReason: string }
+export interface MetricRead {
+  tool: 'get_project_metric' | 'get_service_capacity' | 'unavailable'
+  identity: 'independent-review' | 'worker' | 'runner' | 'user'
+  purpose: 'risk'
+  at: string
+  result: 'OK' | 'DENIED' | 'ERROR' | 'BUDGET'
+  slots: Slot[]
+}
 export interface ContextSnapshot {
+  reads: MetricRead[]
   id: string
   projectId: string
   reviewId: string

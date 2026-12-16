@@ -1,3 +1,4 @@
+import { supplement } from './metric-reader.ts'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import {
@@ -26,6 +27,7 @@ export const profileInput = z.strictObject({
   profile: z.strictObject({
     description: z.string().trim().max(500),
     constraint: z.string().trim().max(500),
+    mcp: z.boolean().optional(),
     values: z
       .record(z.enum(slots), quantity)
       .refine((values) => slots.every((k) => valid(values[k], k))),
@@ -85,7 +87,18 @@ async function load(tx: Transaction, id: string, edit = false) {
 }
 export async function capture(tx: Transaction, projectId: string, reviewId: string, required: Slot[]) {
   const row = await load(tx, projectId)
-  const data = freezeContext({ ...row, reviewId, now: Date.now(), required })
+  const now = Date.now()
+  const original = freezeContext({ ...row, reviewId, now, required })
+  const { metrics, reads } = await supplement({
+    projectId,
+    reviewId,
+    now,
+    enabled: row.profile.mcp === true,
+    required: original.missingKeys,
+  })
+  const data = reads.length
+    ? freezeContext({ ...row, reviewId, now, required, reads, metrics: [...row.metrics, ...metrics] })
+    : original
   await tx.insert(snapshots).values({ id: data.id, projectId, reviewId, data })
   return data
 }

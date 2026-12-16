@@ -97,6 +97,14 @@ export function ProjectProfile({ id }: { id: string }) {
           <p className="subtext">
             小范围指新西兰与葡萄牙。峰值并发为估算值，已有峰值与上限按同一请求组合实测。流水按支付成功金额统计，未扣退款。
           </p>
+          <label>
+            <input
+              type="checkbox"
+              checked={!!profile.mcp}
+              onChange={(e) => set({ ...current, profile: { ...profile, mcp: e.target.checked } })}
+            />{' '}
+            允许评审在缺少并发或容量时查询模拟 MCP 汇总数据
+          </label>
           <div className="actions">
             <label>
               <input type="checkbox" checked={renew} onChange={(e) => confirm(e.target.checked)} />{' '}
