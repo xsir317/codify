@@ -1,3 +1,4 @@
+import { sampleHead } from '../packages/shared/src/assets.ts'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -12,6 +13,7 @@ test('生成可重放的真实历史，能分辨轮询回归、基线和已删�
   const fixture = createFixture(join(root, 'one'))
   const copy = createFixture(join(root, 'two'))
   assert.deepEqual(fixture, copy)
+  assert.equal(fixture.head, sampleHead)
   const git = (...args: string[]) =>
     execFileSync('git', ['-C', join(root, 'one'), ...args], { encoding: 'utf8' }).trim()
   const { before, regression, head, file, line } = fixture

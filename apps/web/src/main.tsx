@@ -1,3 +1,4 @@
+import { Settings } from './settings.tsx'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -7,6 +8,7 @@ import {
   ChevronRight,
   FileSearch,
   FolderGit2,
+  Settings2,
   History,
   Inbox,
   Layers3,
@@ -237,6 +239,12 @@ function Workspace({
             <FolderGit2 size={18} />
             项目概览
           </button>
+          {me.manage && (
+            <button className={route === 'settings' ? 'selected' : ''} onClick={() => open('settings')}>
+              <Settings2 size={18} />
+              项目设置
+            </button>
+          )}
         </div>
         <section className="recents">
           <h4>最近任务</h4>
@@ -303,7 +311,9 @@ function Workspace({
               {error}
             </div>
           )}
-          {detail ? (
+          {route === 'settings' && me.manage ? (
+            <Settings me={me} members={members} />
+          ) : detail ? (
             task ? (
               <Detail task={task} back={() => open('new')} />
             ) : (

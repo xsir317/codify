@@ -1,3 +1,4 @@
+import { assetService } from './assets.ts'
 import type { KeyObject } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { Target } from '../../../packages/shared/src/dispatch.ts'
@@ -73,7 +74,10 @@ function targetFor(task: Task): Target {
 }
 
 export function broker(store: Store, project: Project, key: KeyObject) {
+  const assets = assetService(store, project.id)
   async function next(): Promise<Reply> {
+    const job = await assets.next()
+    if (job) return { type: 'import', job }
     const [item] = await store.list(project.id, ['QUEUED', 'DISPATCHED', 'RUNNING'], 1)
     if (!item) return { type: 'idle' }
     return store.change<Reply>(item.id, (task, p, r) => {
@@ -91,6 +95,10 @@ export function broker(store: Store, project: Project, key: KeyObject) {
     })
   }
   async function handle(action: NodeAction): Promise<Reply> {
+    if (action.type === 'metadata') {
+      await assets.receive(action.job, action.metadata)
+      return { type: 'ok' }
+    }
     if (action.type === 'next') return next()
     const { target } = action
     return store.change<Reply>(target.taskId, (task, p, r) => {

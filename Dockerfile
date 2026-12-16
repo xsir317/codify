@@ -29,8 +29,14 @@ COPY apps/runner/ ./apps/runner/
 COPY apps/control-plane/ ./apps/control-plane/
 COPY packages/ ./packages/
 
-FROM source AS app
+FROM dependencies AS control
+COPY apps/control-plane/ ./apps/control-plane/
+COPY packages/shared/ ./packages/shared/
 COPY --from=web /opt/codify/apps/web/dist ./apps/web/dist
+
+FROM dependencies AS runner
+COPY apps/runner/src/ ./apps/runner/src/
+COPY packages/ ./packages/
 
 FROM source AS tests
 COPY tests/ ./tests/

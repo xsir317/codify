@@ -1,3 +1,4 @@
+import { readAssets } from './assets.ts'
 import type { Fixture } from '../../../packages/sample/src/fixture.ts'
 import { verifyDispatch, workspaceScope } from '../../../packages/shared/src/dispatch.ts'
 import { beginOnce } from './ledger.ts'
@@ -15,6 +16,14 @@ export interface Runner {
 
 export async function runNext(runner: Runner, link: Link) {
   const request = await link.send({ type: 'next' })
+  if (request.type === 'import') {
+    let metadata = null
+    try {
+      metadata = readAssets(runner, request.job)
+    } catch {}
+    await link.send({ type: 'metadata', job: request.job, metadata })
+    return true
+  }
   if (request.type !== 'dispatch') return false
   const { target, packet } = request
   function verify() {

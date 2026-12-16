@@ -1,0 +1,42 @@
+.owner-row,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 15px 0;
+  flex-wrap: wrap;
+}
+.owner-row {
+  border-top: 1px solid var(--line);
+}
+.owner-row svg {
+  color: var(--sub);
+}
+.owner-row code {
+  min-width: 110px;
+}
+.owner-row select,
+.owner-row b,
+.actions button {
+  margin-left: auto;
+}
+select {
+  font-size: 13px;
+  border: 1px solid #dae0ea;
+  border-radius: 8px;
+  padding: 8px 11px;
+  background: white;
+  max-width: 100%;
+}
+.actions {
+  margin-top: 12px;
+  padding-bottom: 0;
+}
+@media (max-width: 590px) {
+  .owner-row select {
+    width: 100%;
+  }
+  .owner-row code {
+    min-width: 0;
+  }
+}

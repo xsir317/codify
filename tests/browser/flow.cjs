@@ -25,6 +25,18 @@ async function run() {
     const shot = (name) => page.screenshot({ path: join(output, name + '.png'), fullPage: true })
     const visible = async (text) => page.getByText(text, { exact: true }).first().waitFor()
     await page.goto('/')
+    if (process.argv.includes('assets')) {
+      await button('项目设置').click()
+      await button('导入目录').click()
+      await visible('确认目录归属')
+      await page.getByLabel('设置 .github 负责人').selectOption('alice')
+      await shot('preview')
+      await button('确认选中归属').click()
+      await visible('归属已确认')
+      assert.deepEqual(failures, [])
+      console.log('目录预览和确认通过', output)
+      return
+    }
     await button('发起任务').waitFor()
     await shot('home')
     await button('我的权限').click()
@@ -45,7 +57,7 @@ async function run() {
     await page.setViewportSize({ width: 390, height: 844 })
     await shot('snapshot-mobile')
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
-    await page.setViewportSize({width:1440,height:940})
+    await page.setViewportSize({ width: 1440, height: 940 })
     await button('切换演示身份').click()
     await button('切换为 林夏').click()
     await button('调整按钮样式').click()

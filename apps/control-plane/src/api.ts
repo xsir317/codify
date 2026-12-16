@@ -1,3 +1,4 @@
+import { assetService } from './assets.ts'
 import { workKinds } from '../../../packages/shared/src/dispatch.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -83,6 +84,7 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       scope: diagnosisScope(role),
       allowed: allowedWork(role),
       write: role.repo.write,
+      manage: !!role.manage,
       online: online(),
     }
   })
@@ -139,6 +141,31 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     } finally {
       stream.end()
     }
+  })
+  const assets = assetService(store, project.id)
+  const imports = '/api/admin/projects/:project/asset-imports'
+  async function admin(req: FastifyRequest) {
+    const role = await member(req)
+    const selected = z.object({ project: z.string() }).parse(req.params)
+    if (!role.manage || selected.project !== project.id) throw new ApiError(403, '需要项目管理权')
+    return role.actorId
+  }
+  app.post(imports, async (req) => assets.start(await admin(req)))
+  app.get(imports, async (req) => assets.get(await admin(req)))
+  app.get(imports + '/:id', async (req) =>
+    assets.get(await admin(req), z.object({ id: z.uuid() }).parse(req.params).id),
+  )
+  app.post(imports + '/:id/confirm', async (req) => {
+    const actor = await admin(req)
+    const { id } = z.object({ id: z.uuid() }).parse(req.params)
+    const { revision, selected } = z
+      .strictObject({
+        revision: z.number().int(),
+        selected: z.array(z.strictObject({ path: z.string(), owner: z.string() })).max(100),
+      })
+      .parse(req.body)
+    await assets.confirm(actor, id, revision, selected)
+    return assets.get(actor, id)
   })
   return app
 }

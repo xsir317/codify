@@ -25,7 +25,7 @@ services:
   control:
     build:
       <<: *build
-      target: app
+      target: control
     command: ["node", "apps/control-plane/src/main.ts"]
     init: true
     depends_on:
@@ -50,7 +50,7 @@ services:
   runner:
     build:
       <<: *build
-      target: app
+      target: runner
     command: ["node", "apps/runner/src/main.ts"]
     init: true
     depends_on:

@@ -1,3 +1,4 @@
+import type { Draft, Ownership } from '../../../packages/shared/src/assets.ts'
 import { boolean, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import type {
   Attempt,
@@ -52,3 +53,15 @@ export const events = pgTable(
   },
   (t) => [primaryKey({ columns: [t.taskId, t.seq] })],
 )
+export const imports = pgTable('asset_imports', {
+  id: uuid().primaryKey(),
+  projectId: text('project_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  state: text().notNull(),
+  data: jsonb().$type<Draft>().notNull(),
+})
+export const assetRules = pgTable('asset_rules', {
+  projectId: text('project_id').primaryKey(),
+  version: integer().notNull(),
+  rules: jsonb().$type<Ownership[]>().notNull(),
+})

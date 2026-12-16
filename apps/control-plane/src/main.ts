@@ -1,17 +1,12 @@
 import { mountWeb } from './static.ts'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { createFixture } from '../../../packages/sample/src/fixture.ts'
+import { sampleHead } from '../../../packages/shared/src/assets.ts'
 import { demoProject } from './roles.ts'
 import { createApi } from './api.ts'
 import { broker } from './broker.ts'
 import { openChannel, credentials } from './channel.ts'
 import { connect } from './store.ts'
 
-const root = mkdtempSync(join(tmpdir(), 'codify-control-'))
-const project = demoProject(createFixture(join(root, 'sample')).head)
-rmSync(root, { recursive: true, force: true })
+const project = demoProject(sampleHead)
 const store = connect(process.env.DATABASE_URL!)
 await store.init(project)
 const registered = await store.getProject(project.id)

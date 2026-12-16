@@ -17,6 +17,7 @@ export interface Role {
   active: boolean
   version: number
   repo: RepoGrant
+  manage?: boolean
   canCreate: boolean
   observe: boolean
 }

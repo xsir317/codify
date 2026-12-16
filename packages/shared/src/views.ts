@@ -14,6 +14,7 @@ export interface SessionInfo extends Member {
   scope: GitScope
   allowed: Work['kind'][]
   write: string[]
+  manage: boolean
   online: boolean
 }
 
