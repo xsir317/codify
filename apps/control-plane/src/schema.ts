@@ -1,0 +1,54 @@
+import { boolean, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import type {
+  Attempt,
+  Project,
+  Revision,
+  Role,
+  TaskEvent,
+  TaskStatus,
+} from '../../../packages/shared/src/model.ts'
+
+export const projects = pgTable('projects', {
+  id: text().primaryKey(),
+  data: jsonb().$type<Project>().notNull(),
+})
+export const roles = pgTable(
+  'role_bindings',
+  {
+    projectId: text('project_id').notNull(),
+    actorId: text('actor_id').notNull(),
+    data: jsonb().$type<Role>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.actorId] })],
+)
+export const tasks = pgTable('tasks', {
+  id: uuid().primaryKey(),
+  projectId: text('project_id').notNull(),
+  actorId: text('actor_id').notNull(),
+  status: text().$type<TaskStatus>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  version: integer().notNull(),
+})
+export const revisions = pgTable('task_revisions', {
+  id: uuid().primaryKey(),
+  taskId: uuid('task_id').notNull(),
+  ordinal: integer().notNull(),
+  data: jsonb().$type<Revision>().notNull(),
+})
+export const attempts = pgTable('task_attempts', {
+  id: uuid().primaryKey(),
+  taskId: uuid('task_id').notNull(),
+  revisionId: uuid('revision_id').notNull(),
+  ordinal: integer().notNull(),
+  active: boolean().notNull(),
+  data: jsonb().$type<Attempt>().notNull(),
+})
+export const events = pgTable(
+  'task_events',
+  {
+    taskId: uuid('task_id').notNull(),
+    seq: integer().notNull(),
+    data: jsonb().$type<TaskEvent>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.seq] })],
+)

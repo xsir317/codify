@@ -1,0 +1,11 @@
+{
+  "name": "@codify/runner",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "ws": "8.23.2"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2"
+  }
+}

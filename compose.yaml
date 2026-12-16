@@ -1,0 +1,41 @@
+name: codify
+x-build: &build
+  context: .
+  args:
+    NODE_IMAGE: ${CODIFY_NODE_IMAGE:-node:24-bookworm-slim}
+x-db: &database
+  DATABASE_URL: postgres://codify:local-demo@db:5432/codify
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: codify
+      POSTGRES_USER: codify
+      POSTGRES_PASSWORD: local-demo
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "codify"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+
+  tests:
+    profiles: [test]
+    build:
+      <<: *build
+      target: tests
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *database
+    networks: [private]
+
+volumes:
+  database:
+networks:
+  private:
+    internal: true

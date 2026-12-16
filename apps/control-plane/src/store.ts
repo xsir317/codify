@@ -1,0 +1,150 @@
+import { fileURLToPath } from 'node:url'
+import { and, asc, desc, eq, inArray } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/postgres-js'
+import { migrate } from 'drizzle-orm/postgres-js/migrator'
+import postgres from 'postgres'
+import type { Project, Role, Task, TaskStatus } from '../../../packages/shared/src/model.ts'
+import { demoRoles } from './roles.ts'
+import { attempts, events, projects, revisions, roles, tasks } from './schema.ts'
+
+export type Store = ReturnType<typeof connect>
+export function connect(url: string) {
+  const client = postgres(url, { max: 8, onnotice: () => {} })
+  const db = drizzle(client)
+  type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+  async function init(project: Project) {
+    await migrate(db, { migrationsFolder: fileURLToPath(new URL('../drizzle', import.meta.url)) })
+    await db.transaction(async (tx) => {
+      await tx.insert(projects).values({ id: project.id, data: project }).onConflictDoNothing()
+      await tx
+        .insert(roles)
+        .values(
+          Object.values(demoRoles).map((r) => ({ projectId: project.id, actorId: r.actorId, data: {...r,projectId:project.id} })),
+        )
+        .onConflictDoNothing()
+    })
+  }
+  async function getRole(projectId: string, actorId: string, tx?: Tx) {
+    const query = (tx ?? db)
+      .select()
+      .from(roles)
+      .where(and(eq(roles.projectId, projectId), eq(roles.actorId, actorId)))
+    return (await (tx ? query.for('share') : query))[0]?.data
+  }
+  async function getProject(id: string, tx?: Tx) {
+    const query = (tx ?? db).select().from(projects).where(eq(projects.id, id))
+    return (await (tx ? query.for('share') : query))[0]?.data
+  }
+  async function load(tx: Tx, id: string, lock: boolean): Promise<Task | undefined> {
+    const query = tx.select().from(tasks).where(eq(tasks.id, id))
+    const [row] = await (lock ? query.for('update') : query)
+    if (!row) return
+    const { version, createdAt, ...head } = row
+    const revs = await tx
+      .select()
+      .from(revisions)
+      .where(eq(revisions.taskId, id))
+      .orderBy(revisions.ordinal)
+    const runs = await tx
+      .select()
+      .from(attempts)
+      .where(eq(attempts.taskId, id))
+      .orderBy(attempts.ordinal)
+    const log = await tx.select().from(events).where(eq(events.taskId, id)).orderBy(events.seq)
+    if (log.length !== version) throw new Error('事件记录不完整')
+    return {
+      ...head,
+      createdAt: createdAt.toISOString(),
+      revisions: revs.map((r) => r.data),
+      attempts: runs.map((r) => r.data),
+      events: log.map((r) => r.data),
+    }
+  }
+  async function append(tx: Tx, task: Task, revCount = 0, seq = 0) {
+    const taskId = task.id
+    for (let i = revCount; i < task.revisions.length; i++) {
+      const data = task.revisions[i]!
+      await tx.insert(revisions).values({ id: data.id, taskId, ordinal: i, data })
+    }
+    // Only the latest attempt can receive progress or a receipt.
+    const data = task.attempts.at(-1)
+    if (data) {
+      const active = !data.finishedAt
+      await tx
+        .insert(attempts)
+        .values({
+          id: data.id,
+          taskId,
+          ordinal: task.attempts.length - 1,
+          revisionId: data.revisionId,
+          data,
+          active,
+        })
+        .onConflictDoUpdate({ target: attempts.id, set: { data, active } })
+    }
+    if (task.events.length > seq) {
+      await tx
+        .insert(events)
+        .values(task.events.slice(seq).map((data) => ({ taskId, seq: data.seq, data })))
+    }
+  }
+  async function insert(tx: Tx, task: Task) {
+    const { id, projectId, actorId, status, createdAt } = task
+    await tx
+      .insert(tasks)
+      .values({
+        id,
+        projectId,
+        actorId,
+        status,
+        createdAt: new Date(createdAt),
+        version: task.events.length,
+      })
+    await append(tx, task)
+  }
+
+  type Change<T> = (task: Task, project: Project, owner: Role, tx: Tx) => T | Promise<T>
+  function change<T>(id: string, apply: Change<T>) {
+    return db.transaction(async (tx) => {
+      const task = await load(tx, id, true)
+      if (!task) throw new Error('未找到任务')
+      const project = await getProject(task.projectId, tx)
+      const role = await getRole(task.projectId, task.actorId, tx)
+      if (!project || !role) throw new Error('未找到项目或角色')
+      const revCount = task.revisions.length
+      const seq = task.events.length
+      const result = await apply(task, project, role, tx)
+      await tx
+        .update(tasks)
+        .set({ status: task.status, version: task.events.length })
+        .where(eq(tasks.id, id))
+      await append(tx, task, revCount, seq)
+      return result
+    })
+  }
+  function list(projectId: string, statuses?: TaskStatus[], limit = 50) {
+    return db
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.projectId, projectId), statuses ? inArray(tasks.status, statuses) : undefined))
+      .orderBy(statuses ? asc(tasks.createdAt) : desc(tasks.createdAt))
+      .limit(limit)
+  }
+  return {
+    init,
+    db,
+    getRole,
+    getProject,
+    list,
+    change,
+    insert,
+    create: (task: Task) => db.transaction((tx) => insert(tx, task)),
+    get: (id: string) =>
+      db.transaction((tx) => load(tx, id, false), {
+        isolationLevel: 'repeatable read',
+        accessMode: 'read only',
+      }),
+    close: () => client.end({ timeout: 5 }),
+  }
+}
