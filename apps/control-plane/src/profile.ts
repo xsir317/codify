@@ -170,3 +170,6 @@ export function contextService(store: Store, projectId: string) {
   }
   return { view, save, push }
 }
+export async function profileVersion(tx: Transaction, projectId: string) {
+  return (await load(tx, projectId)).version
+}

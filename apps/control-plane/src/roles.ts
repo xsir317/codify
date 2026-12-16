@@ -29,6 +29,7 @@ export const demoRoles = {
   lin: member('lin', '林夏', '产品经理', { ...limited, write: ['activity/page/**'] }),
   carol: member('carol', 'Carol', '测试工程师', limited),
   alice: { ...member('alice', 'Alice', '研发负责人', { ...full, write: ['pricing/**'] }), manage: true },
+  mira: member('mira', '米娅', '活动开发者', { ...limited, write: ['activity/**'] }),
   dave: member('dave', 'Dave', '库存技术负责人', { ...full, write: ['activity/**'] }),
 } satisfies Record<string, Role>
 

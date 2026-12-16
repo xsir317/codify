@@ -47,3 +47,25 @@ export interface Review {
   result: Finding | null
   failure: FailureCode | null
 }
+export interface HoldVersion {
+  version: number
+  reviewId: string
+  revisionId: string
+  openedAt: string
+}
+export interface Hold {
+  id: string
+  action: ReviewTarget['action']
+  service: ReviewTarget['service']
+  versions: HoldVersion[]
+}
+export interface PublicReview {
+  id: string
+  revisionId: string
+  stage: ReviewTarget['stage']
+  action: ReviewTarget['action']
+  decision: Risk | null
+  summary: string
+  required: string[]
+  createdAt: string
+}

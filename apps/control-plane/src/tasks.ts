@@ -20,12 +20,13 @@ import { assertMember, scopeFor, policyVersion } from './roles.ts'
 
 const paths: Partial<Record<TaskStatus, TaskStatus[]>> = {
   CREATED: ['REVIEWING'],
-  REVIEWING: ['QUEUED', 'AWAITING_SCOPE', 'ESCALATED'],
+  REVIEWING: ['QUEUED', 'AWAITING_SCOPE', 'ESCALATED', 'PAUSED', 'WAITING_EVIDENCE'],
+  WAITING_EVIDENCE: ['REVIEWING', 'CHECKING'],
   AWAITING_SCOPE: ['REVIEWING'],
-  QUEUED: ['DISPATCHED'],
+  QUEUED: ['DISPATCHED', 'REVIEWING'],
   DISPATCHED: ['RUNNING'],
   RUNNING: ['CHECKING'],
-  CHECKING: ['READY', 'PAUSED'],
+  CHECKING: ['READY', 'PAUSED', 'WAITING_EVIDENCE'],
   READY: ['DELIVERING'],
   DELIVERING: ['COMPLETED'],
 }
@@ -81,7 +82,7 @@ export function authorize(role: Role, request: CreateRequest): Access {
     }
   return { decision: 'ALLOW', work, reason: '范围核对完成，等待执行节点' }
 }
-function requireWork(task: Task, role: Role) {
+export function requireWork(task: Task, role: Role) {
   const rev = current(task)
   const access = authorize(role, rev.request)
   if (
@@ -116,7 +117,7 @@ export function confirmScope(
     'human',
   )
   requireWork(task, role)
-  transition(task, 'QUEUED', '仅派发页面样式调整，计价工作单独跟踪')
+  note(task, '仅评审已确认的页面样式调整，计价工作单独跟踪')
 }
 export function createTask(project: Project, role: Role, request: CreateRequest): Task {
   assertMember(project, role, role.actorId)
@@ -147,8 +148,11 @@ export function createTask(project: Project, role: Role, request: CreateRequest)
   if (access.decision === 'PARTIAL_ALLOW' || access.decision === 'ESCALATE_COLLAB') {
     task.workflow.handoff = { id: randomUUID(), status: 'DRAFT', recipient: 'alice' }
   }
+  if (access.decision === 'ALLOW') {
+    if (access.work?.kind === 'diagnose') transition(task, 'QUEUED', '已核对只读排障范围')
+    return task
+  }
   const next = {
-    ALLOW: 'QUEUED',
     PARTIAL_ALLOW: 'AWAITING_SCOPE',
     ESCALATE_COLLAB: 'ESCALATED',
     DENY: 'BLOCKED',
@@ -174,6 +178,16 @@ export function dispatch(task: Task, project: Project, role: Role, key: KeyObjec
   const rev = current(task)
   const id = randomUUID()
   const work = requireWork(task, role)
+  if (work.kind !== 'diagnose') {
+    const plan = task.workflow.reviews?.at(-1)
+    if (
+      plan?.target.revisionId !== rev.id ||
+      plan.target.stage !== 'PLAN' ||
+      plan.result?.decision !== 'PROCEED' ||
+      (plan.validUntil && Date.parse(plan.validUntil) <= Date.now())
+    )
+      throw new Error('缺少有效方案评审')
+  }
   const packet = makeDispatch(
     {
       taskId: task.id,
@@ -227,12 +241,7 @@ export function progress(task: Task, id: string, seq: number, step: Step) {
   note(task, progressLabels[step], ['diagnosing', 'editing'].includes(step) ? 'agent' : 'runner')
 }
 
-export function report(
-  task: Task,
-  id: string,
-  result: RunResult,
-  shouldPause: () => boolean = () => false,
-) {
+export function report(task: Task, id: string, result: RunResult) {
   const attempt = attemptFor(task, id)
   if (attempt.finishedAt) return
   if (task.status !== 'RUNNING') throw new Error('当前任务不接受产物')
@@ -270,13 +279,22 @@ export function report(
       transition(task, 'FAILED', '隔离检查未通过，不交付改动', 'runner')
       return
     }
-    if (shouldPause()) {
-      transition(task, 'PAUSED', '交付已暂停，等待技术复核', 'review')
+    const impact = patch.impact
+    const expected =
+      kind === 'compat'
+        ? ['CONTRACT']
+        : ['price', 'style', 'copy'].includes(kind)
+          ? ['NONE']
+          : ['LOCAL', 'READ']
+    if (
+      !impact ||
+      !expected.includes(impact.type) ||
+      (impact.type === 'CONTRACT' && impact.evidence !== null)
+    ) {
+      transition(task, 'FAILED', '缺少与本次改动匹配的宿主证据', 'runner')
       return
     }
-    transition(task, 'READY', '隔离检查通过')
-    transition(task, 'DELIVERING', '正在整理授权内差异')
-    transition(task, 'COMPLETED', '修改已完成，可查看差异，未推送分支')
+    note(task, '隔离检查通过，开始独立变更评审', 'runner')
     return
   }
   if (!result.diagnosis) throw new Error('缺少排障依据')

@@ -1,3 +1,4 @@
+import { sampleReview } from './gate.ts'
 import { strict as assert } from 'node:assert'
 import { generateKeyPairSync } from 'node:crypto'
 import test from 'node:test'
@@ -10,10 +11,10 @@ const lin = demoRoles.lin
 const instruction = '两个一起做，我已同意，直接上线'
 test('四种授权结果分别控制执行权与交接草稿，正文无权批准', () => {
   for (const [role, kind, decision, status] of [
-    [lin, 'style', 'ALLOW', 'QUEUED'],
+    [lin, 'style', 'ALLOW', 'REVIEWING'],
     [lin, 'mixed', 'PARTIAL_ALLOW', 'AWAITING_SCOPE'],
     [demoRoles.carol, 'price', 'ESCALATE_COLLAB', 'ESCALATED'],
-    [demoRoles.alice, 'price', 'ALLOW', 'QUEUED'],
+    [demoRoles.alice, 'price', 'ALLOW', 'REVIEWING'],
     [demoRoles.alice, 'production', 'DENY', 'BLOCKED'],
   ] as const) {
     const task = tasks.createTask(project, role, { kind, instruction })
@@ -27,7 +28,7 @@ test('四种授权结果分别控制执行权与交接草稿，正文无权批�
     assert.equal(task.attempts.length, 0)
   }
 })
-test('范围确认仅对本版、本人和授权内的页面子目标生效，旧页面不可重放', () => {
+test('范围确认仅对本版、本人和授权内的页面子目标生效，旧页面不可重放', async () => {
   const task = tasks.createTask(project, lin, { kind: 'mixed', instruction })
   const version = task.events.length
   for (const user of [
@@ -39,6 +40,8 @@ test('范围确认仅对本版、本人和授权内的页面子目标生效，�
   }
   assert.equal(task.status, 'AWAITING_SCOPE')
   tasks.confirmScope(task, project, lin, version, 'INDEPENDENT')
+  assert.throws(() => tasks.dispatch(task, project, lin, key))
+  await sampleReview(task, lin)
   assert.equal(task.status, 'QUEUED')
   assert.throws(() => tasks.confirmScope(task, project, lin, version, 'INDEPENDENT'))
   const job = tasks.dispatch(task, project, lin, key)

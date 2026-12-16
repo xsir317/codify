@@ -1,3 +1,4 @@
+import type { PublicReview } from './review.ts'
 import type { Patch } from './artifacts.ts'
 import type { CreateRequest, Workflow, Access, Diagnosis, TaskEvent, TaskStatus } from './model.ts'
 import type { GitScope } from './scope.ts'
@@ -41,6 +42,7 @@ export interface TaskSummary {
 
 export interface TaskView extends TaskSummary {
   instruction: string
+  reviews: PublicReview[]
   access?: Access
   handoff?: Workflow['handoff']
   historyMode: GitScope['historyMode']

@@ -1,3 +1,4 @@
+import type { Hold, Review } from './review.ts'
 import type { Patch } from './artifacts.ts'
 import type { Dispatch, Work } from './dispatch.ts'
 import type { RepoGrant } from './scope.ts'
@@ -30,6 +31,7 @@ export type TaskStatus =
   | 'RUNNING'
   | 'CHECKING'
   | 'AWAITING_SCOPE'
+  | 'WAITING_EVIDENCE'
   | 'ESCALATED'
   | 'PAUSED'
   | 'READY'
@@ -46,6 +48,8 @@ export type Access = {
 }
 export type ScopeChoice = 'INDEPENDENT' | 'RESOLVED'
 export interface Workflow {
+  reviews?: Review[]
+  holds?: Hold[]
   scope?: { choice: ScopeChoice; revisionId: string; at: string; actorId: string }
   handoff?: { id: string; status: 'DRAFT'; recipient: 'alice' }
 }

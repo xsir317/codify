@@ -1,3 +1,4 @@
+import { evaluateStep, refreshPlan } from './workflow.ts'
 import { requestStop, ackStop } from './stop.ts'
 import { assetService } from './assets.ts'
 import type { KeyObject } from 'node:crypto'
@@ -92,7 +93,7 @@ export function broker(store: Store, project: Project, key: KeyObject) {
     if (job) return { type: 'import', job }
     const [item] = await store.list(project.id, ['QUEUED', 'DISPATCHED', 'RUNNING'], 1)
     if (!item) return { type: 'idle' }
-    return store.change<Reply>(item.id, (task, p, r) => {
+    return store.change<Reply>(item.id, async (task, p, r, tx) => {
       if (terminal(task.status)) return { type: 'idle' }
       if (task.status === 'RUNNING') return { type: 'reconcile', target: targetFor(task) }
       try {
@@ -101,6 +102,7 @@ export function broker(store: Store, project: Project, key: KeyObject) {
         transition(task, 'BLOCKED', '项目权限或基线已变化，停止派单')
         return { type: 'stop' }
       }
+      if (task.status === 'QUEUED') await refreshPlan(tx, task, r)
       if (task.status === 'QUEUED') dispatch(task, p, r, key)
       const a = latest(task)
       if (!a || task.status !== 'DISPATCHED') return { type: 'idle' }
@@ -114,7 +116,7 @@ export function broker(store: Store, project: Project, key: KeyObject) {
     }
     if (action.type === 'next') return next()
     const { target } = action
-    return store.change<Reply>(target.taskId, (task, p, r) => {
+    return store.change<Reply>(target.taskId, async (task, p, r, tx) => {
       const a = attemptFor(task, target.attemptId)
       if (p.id !== project.id || !isDeepStrictEqual(target, targetFor(task)))
         throw new Error('无效的派单目标')
@@ -185,6 +187,7 @@ export function broker(store: Store, project: Project, key: KeyObject) {
         )
           throw new Error('历史依据不匹配')
         report(task, a.id, result)
+        if (task.status === 'CHECKING') await evaluateStep(tx, task, r)
       } else throw new Error('不支持的节点消息')
       return { type: 'ok' }
     })

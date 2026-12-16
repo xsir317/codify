@@ -1,3 +1,4 @@
+import { submitTask, evaluateStep, recheck } from './workflow.ts'
 import { contextService, profileInput, metricInput } from './profile.ts'
 import { requestStop } from './stop.ts'
 import { assetService } from './assets.ts'
@@ -11,7 +12,7 @@ import { z } from 'zod'
 import type { Project } from '../../../packages/shared/src/model.ts'
 import type { Store } from './store.ts'
 import { demoRoles, diagnosisScope, allowedWork } from './roles.ts'
-import { createTask, confirmScope } from './tasks.ts'
+import { confirmScope } from './tasks.ts'
 
 class ApiError extends Error {
   statusCode: number
@@ -95,8 +96,7 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     const role = await member(req)
     const { projectId, ...input } = taskInput.parse(req.body)
     if (projectId !== project.id) throw new ApiError(403, '项目不可用')
-    const task = createTask(project, role, input)
-    await store.create(task)
+    const task = await submitTask(store, project.id, role.actorId, input)
     return reply.code(201).send({ id: task.id, status: task.status })
   })
   async function view(req: FastifyRequest) {
@@ -120,10 +120,22 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     const { version, choice } = z
       .strictObject({ version: z.number().int(), choice: z.enum(['INDEPENDENT', 'RESOLVED']) })
       .parse(req.body)
-    return store.change(id, (task, project, owner) => {
+    return store.change(id, async (task, project, owner, tx) => {
       if (task.projectId !== actor.projectId || task.actorId !== actor.actorId)
         throw new ApiError(403, '仅发起人可确认范围')
       confirmScope(task, project, owner, version, choice)
+      await evaluateStep(tx, task, owner)
+      return { status: task.status }
+    })
+  })
+  app.post('/api/tasks/:id/evidence', async (req) => {
+    const actor = await member(req)
+    const { id } = z.object({ id: z.uuid() }).parse(req.params)
+    const body = z.strictObject({ reviewId: z.uuid(), version: z.number().int() }).parse(req.body)
+    return store.change(id, async (task, p, r, tx) => {
+      if (task.projectId !== actor.projectId || task.actorId !== actor.actorId)
+        throw new ApiError(403, '仅发起人可以申请重评')
+      await recheck(tx, task, p, r, body)
       return { status: task.status }
     })
   })

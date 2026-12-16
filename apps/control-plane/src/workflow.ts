@@ -1,0 +1,177 @@
+import { randomUUID } from 'node:crypto'
+import { digest } from '../../../packages/shared/src/sign.ts'
+import type { Work } from '../../../packages/shared/src/dispatch.ts'
+import type { Review, Impact, ReviewTarget } from '../../../packages/shared/src/review.ts'
+import type { Slot, ContextSnapshot } from '../../../packages/shared/src/context.ts'
+import type { Task, Role, CreateRequest, Project } from '../../../packages/shared/src/model.ts'
+import { scopeFor } from './roles.ts'
+import { judge, needed, type Reviewer } from './review.ts'
+import { createTask, current, latest, note, requireCurrent, requireWork, transition } from './tasks.ts'
+import { capture, profileVersion } from './profile.ts'
+import type { Store, Transaction } from './store.ts'
+
+function planImpact({ kind }: Work): Impact {
+  if (kind === 'poll') return { type: 'READ', audience: 'global', seconds: 1 }
+  if (kind === 'local') return { type: 'LOCAL' }
+  if (kind === 'price' || kind === 'style' || kind === 'copy') return { type: 'NONE' }
+  return { type: 'EXPLORE' }
+}
+export function reviewSubject(task: Task, actor: Role, stage: ReviewTarget['stage']) {
+  const rev = current(task)
+  const work = requireWork(task, actor)
+  const attempt = latest(task)
+  const patch = attempt?.result?.ok ? attempt.result.patch : undefined
+  if (stage === 'CHANGE' && (!patch?.impact || patch.exitCode !== 0)) throw new Error('缺少宿主变更证据')
+  const impact = stage === 'PLAN' ? planImpact(work) : patch!.impact!
+  const service =
+    work.kind === 'price'
+      ? 'pricing'
+      : work.kind === 'style' || work.kind === 'copy'
+        ? 'page'
+        : 'inventory'
+  const subject = stage === 'PLAN' ? { rev, work } : { rev, patch, attemptId: attempt!.id }
+  const target: ReviewTarget = {
+    projectId: task.projectId,
+    taskId: task.id,
+    revisionId: rev.id,
+    stage,
+    action: stage === 'PLAN' ? 'EXECUTE' : 'DELIVER',
+    subjectDigest: digest(subject),
+    scopeHash: digest({
+      actorId: actor.actorId,
+      scope: scopeFor(actor, work),
+      policy: rev.policyVersion,
+      work,
+    }),
+    service,
+    environment: 'production',
+    impact,
+  }
+  const coverage = stage === 'PLAN' ? [target.subjectDigest] : patch!.changes.map((c) => digest(c))
+  return { target, coverage }
+}
+type SnapshotProvider = (reviewId: string, slots: Slot[]) => Promise<ContextSnapshot>
+export function release(task: Task, stage: ReviewTarget['stage']) {
+  if (stage === 'PLAN') transition(task, 'QUEUED', '方案核验完成，等待执行节点')
+  else transition(task, 'READY', '检查和评审已完成，等待发起人确认交付')
+}
+function applyReview(task: Task, review: Review) {
+  const reviews = (task.workflow.reviews ??= [])
+  const { target, result } = review
+  const previous = reviews.findLast((r) => r.target.stage === target.stage)
+  if (previous) review.previous = previous.id
+  reviews.push(review)
+  if (!result) {
+    transition(task, 'FAILED', '评审服务未返回有效结果，已停止推进', 'review')
+    return
+  }
+  note(task, (target.stage === 'PLAN' ? '方案评审 · ' : '变更评审 · ') + result.summary, 'review')
+  const holds = (task.workflow.holds ??= [])
+  let hold = holds.find((h) => h.action === target.action && h.service === target.service)
+  if (result.decision === 'PAUSE' || hold) {
+    if (!hold) {
+      hold = { id: randomUUID(), action: target.action, service: target.service, versions: [] }
+      holds.push(hold)
+    }
+    hold.versions.push({
+      version: hold.versions.length + 1,
+      reviewId: review.id,
+      revisionId: target.revisionId,
+      openedAt: new Date().toISOString(),
+    })
+    transition(
+      task,
+      'PAUSED',
+      target.action === 'EXECUTE'
+        ? '方案已暂停，未派单。等待技术负责人裁决。'
+        : '交付已暂停，未推送。等待技术负责人裁决。',
+      'review',
+    )
+  } else if (result.decision === 'VERIFY')
+    transition(task, 'WAITING_EVIDENCE', '请补齐本次评审所需依据，再申请复核。', 'review')
+  else release(task, target.stage)
+}
+export async function reviewStep(
+  task: Task,
+  actor: Role,
+  provide: SnapshotProvider,
+  reviewer?: Reviewer,
+) {
+  if (task.status !== 'REVIEWING' && task.status !== 'CHECKING') throw new Error('当前任务不在评审阶段')
+  const { target, coverage } = reviewSubject(
+    task,
+    actor,
+    task.status === 'REVIEWING' ? 'PLAN' : 'CHANGE',
+  )
+  const id = randomUUID()
+  const snapshot = await provide(id, needed(target.impact))
+  if (snapshot.reviewId !== id) throw new Error('快照不属于本次评审')
+  const review = await judge({ target, snapshot, coverage }, reviewer)
+  applyReview(task, review)
+}
+export async function evaluateStep(tx: Transaction, task: Task, owner: Role, reviewer?: Reviewer) {
+  return reviewStep(task, owner, (id, required) => capture(tx, task.projectId, id, required), reviewer)
+}
+export async function submitIn(
+  tx: Transaction,
+  store: Store,
+  projectId: string,
+  actorId: string,
+  request: CreateRequest,
+  reviewer?: Reviewer,
+) {
+  const project = await store.getProject(projectId, tx)
+  const owner = await store.getRole(projectId, actorId, tx)
+  if (!project || !owner?.active || !owner.canCreate) throw new Error('无权创建任务')
+  const task = createTask(project, owner, request)
+  if (task.status === 'REVIEWING') await evaluateStep(tx, task, owner, reviewer)
+  await store.insert(tx, task)
+  return task
+}
+export async function submitTask(
+  store: Store,
+  projectId: string,
+  actorId: string,
+  request: CreateRequest,
+  reviewer?: Reviewer,
+) {
+  return store.db.transaction((tx) => submitIn(tx, store, projectId, actorId, request, reviewer))
+}
+export async function stale(tx: Transaction, review: Review) {
+  return (
+    (review.validUntil !== null && Date.parse(review.validUntil) <= Date.now()) ||
+    review.profileVersion !== (await profileVersion(tx, review.target.projectId))
+  )
+}
+export async function refreshPlan(tx: Transaction, task: Task, owner: Role) {
+  if (requireWork(task, owner).kind === 'diagnose') return
+  const review = task.workflow.reviews?.at(-1)
+  if (!review || (await stale(tx, review))) {
+    transition(task, 'REVIEWING', '派单前重新核对项目依据')
+    await evaluateStep(tx, task, owner)
+  }
+}
+export async function recheck(
+  tx: Transaction,
+  task: Task,
+  project: Project,
+  owner: Role,
+  body: { reviewId: string; version: number },
+) {
+  requireCurrent(task, project, owner)
+  const review = task.workflow.reviews?.at(-1)
+  if (
+    task.status !== 'WAITING_EVIDENCE' ||
+    review?.id !== body.reviewId ||
+    task.events.length !== body.version
+  )
+    throw new Error('没有可复核的待补证事项')
+  if (!(await stale(tx, review))) throw new Error('请先补充项目资料')
+  transition(
+    task,
+    review.target.stage === 'PLAN' ? 'REVIEWING' : 'CHECKING',
+    '发起人申请用最新资料复核',
+    'human',
+  )
+  await evaluateStep(tx, task, owner)
+}

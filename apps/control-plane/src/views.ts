@@ -33,13 +33,23 @@ export function projectTask(task: Task, viewer: Role): TaskView {
     ...taskSummary(task),
     instruction: rev.request.instruction,
     access: rev.access,
+    reviews: (task.workflow.reviews ?? []).map(({ id, target, result, createdAt }) => ({
+      id,
+      revisionId: target.revisionId,
+      stage: target.stage,
+      action: target.action,
+      decision: result?.decision ?? null,
+      summary: result?.summary ?? '未取得有效评审结果，已停止推进。',
+      required: result?.required ?? [],
+      createdAt,
+    })),
     handoff: task.workflow.handoff,
     historyMode: full ? 'full' : 'snapshot',
     workspaceMode: initial.workspaceMode,
     conclusion,
     diagnosis,
     patch:
-      task.status === 'COMPLETED' &&
+      ['READY', 'COMPLETED', 'PAUSED', 'WAITING_EVIDENCE'].includes(task.status) &&
       result?.ok &&
       result.patch &&
       result.patch.changes.every((c) => readable(now, c.path))

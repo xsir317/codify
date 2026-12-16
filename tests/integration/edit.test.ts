@@ -1,3 +1,4 @@
+import { sampleReview } from '../gate.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, readdirSync, readFileSync, accessSync, constants, statSync } from 'node:fs'
@@ -18,6 +19,7 @@ test('隔离页面修改仅开放 page，不允许改库存查询，确认真实
   const key = generateKeyPairSync('ed25519').privateKey
   for (const actor of [demoRoles.lin, demoRoles.dave]) {
     const task = createTask(project, actor, { kind: 'style', instruction: '修改按钮颜色' })
+    await sampleReview(task, actor)
     const a = dispatch(task, project, actor, key)
     ackStart(task, a.id)
     const files = join('/exchange', a.id, 'work')
@@ -47,7 +49,8 @@ test('隔离页面修改仅开放 page，不允许改库存查询，确认真实
     assert.match(result.patch!.changes[0]!.after!.text, /background/)
     assert.ok(seen.includes('testing'))
     report(task, a.id, result)
-    assert.equal(task.status, 'COMPLETED')
+    await sampleReview(task, actor)
+    assert.equal(task.status, 'READY')
     assert.doesNotMatch(readFileSync(join(repo, 'activity/page/style.css'), 'utf8'), /background/)
     assert.deepEqual(readdirSync('/exchange'), [])
   }
@@ -59,6 +62,7 @@ test('计价修改必须由 Alice 另起授权任务，沙箱只写计价目录'
   const fixture = createFixture(repo)
   const project = demoProject(fixture.head)
   const task = createTask(project, demoRoles.alice, { kind: 'price', instruction: '计价样本' })
+  await sampleReview(task, demoRoles.alice)
   const { packet } = dispatch(task, project, demoRoles.alice, generateKeyPairSync('ed25519').privateKey)
   assert.deepEqual(packet.manifest.git.writableGlobs, ['pricing/**'])
   const result = await runSandbox({

@@ -1,3 +1,4 @@
+import { submitTask } from '../../apps/control-plane/src/workflow.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, readdirSync } from 'node:fs'
@@ -7,7 +8,7 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto'
 import { createFixture } from '../../packages/sample/src/fixture.ts'
 import { connect } from '../../apps/control-plane/src/store.ts'
 import { demoProject } from '../../apps/control-plane/src/roles.ts'
-import { createTask, latest } from '../../apps/control-plane/src/tasks.ts'
+import { latest } from '../../apps/control-plane/src/tasks.ts'
 import { requestStop } from '../../apps/control-plane/src/stop.ts'
 import { broker } from '../../apps/control-plane/src/broker.ts'
 import { runNext } from '../../apps/runner/src/run.ts'
@@ -29,8 +30,10 @@ test('中途失联、回执丢失、过期、取消及撤权时不重复启动�
   const actor = await store.getRole(project.id, 'lin')
   let runs = 0
   for (const scenario of ['disconnect', 'lost-ack', 'expired', 'cancel', 'revoke']) {
-    const task = createTask(project, actor!, { kind: 'style', instruction: '改按钮' })
-    await store.create(task)
+    const task = await submitTask(store, project.id, actor!.actorId, {
+      kind: 'style',
+      instruction: '改按钮',
+    })
     let online = true
     let started = 0
     const seen: string[] = []
@@ -79,7 +82,7 @@ test('中途失联、回执丢失、过期、取消及撤权时不重复启动�
       saved?.status,
       ({ cancel: 'CANCELLED', revoke: 'BLOCKED', expired: 'FAILED' } as Record<string, string>)[
         scenario
-      ] ?? 'COMPLETED',
+      ] ?? 'READY',
       scenario,
     )
     assert.equal(started, 1)
