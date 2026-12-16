@@ -67,7 +67,7 @@ export function projectTask(task: Task, viewer: Role): TaskView {
     conclusion,
     diagnosis,
     patch:
-      ['READY', 'COMPLETED', 'PAUSED', 'WAITING_EVIDENCE'].includes(task.status) &&
+      ['READY', 'COMPLETED', 'PAUSED', 'WAITING_EVIDENCE', 'AWAITING_REVISION'].includes(task.status) &&
       result?.ok &&
       result.patch &&
       result.patch.changes.every((c) => readable(now, c.path))
@@ -77,8 +77,18 @@ export function projectTask(task: Task, viewer: Role): TaskView {
     elapsedMs: result?.elapsedMs ?? null,
     cleaned: result?.cleaned ?? null,
     stopping: !!attempt?.stop && !attempt.finishedAt,
+    revisionId: rev.id,
+    history: task.revisions
+      .slice(0, -1)
+      .map((r) => ({
+        id: r.id,
+        title: titles[r.request.kind],
+        instruction: r.request.instruction,
+        createdAt: r.createdAt,
+        attemptCount: task.attempts.filter((a) => a.revisionId === r.id && a.startedAt).length,
+      })),
     revisionCount: task.revisions.length,
-    attemptCount: task.attempts.filter((a) => a.revisionId === rev.id).length,
+    attemptCount: task.attempts.filter((a) => a.revisionId === rev.id && a.startedAt).length,
   }
 }
 

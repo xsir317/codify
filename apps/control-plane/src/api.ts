@@ -1,3 +1,4 @@
+import { reviseInput, reconsiderInput, respond } from './revisions.ts'
 import { holdService, decisionInput, viewInput, DecisionDenied } from './holds.ts'
 import { checkContract, pendingTests } from './evidence.ts'
 import { submitTask, evaluateStep, recheck } from './workflow.ts'
@@ -164,6 +165,18 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       return { status: task.status }
     })
   })
+  for (const action of ['revisions', 'reconsider']) {
+    app.post('/api/tasks/:id/' + action, async (req) => {
+      const actor = await member(req)
+      const { id } = z.object({ id: z.uuid() }).parse(req.params)
+      const body = (action === 'revisions' ? reviseInput : reconsiderInput).parse(req.body)
+      return store.change(id, async (task, p, owner, tx) => {
+        if (task.actorId !== actor.actorId || p.id !== actor.projectId)
+          throw new ApiError(403, '仅发起人可回应修订意见')
+        return respond(tx, task, p, owner, body)
+      })
+    })
+  }
   async function holds(req: FastifyRequest) {
     const role = await member(req)
     return holdService(store, { role, source: 'person', session: sessionKey(req) })

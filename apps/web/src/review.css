@@ -76,3 +76,36 @@
 .review-form p {
   overflow-wrap: anywhere;
 }
+.review-form select {
+  display: block;
+  margin-top: 7px;
+  min-width: min(270px, 100%);
+}
+.review-form .filter {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.review-form .actions small {
+  margin-right: auto;
+}
+.review-form textarea:focus,
+.profile input:focus,
+.profile textarea:focus {
+  outline: 2px solid #bab3ff;
+  outline-offset: 1px;
+}
+.prior summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+.prior > div {
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+}
+.prior p,
+.review-panel p {
+  overflow-wrap: anywhere;
+}

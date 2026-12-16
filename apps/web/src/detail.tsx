@@ -1,3 +1,4 @@
+import { Respond, Previous } from './revise.tsx'
 import { Reviews } from './review.tsx'
 import { terminal } from '../../../packages/shared/src/model.ts'
 import { request, message } from './ui.tsx'
@@ -164,6 +165,13 @@ export function Detail({
             <section className="panel" key={a.at}>
               <div className="section-title">
                 <h3>技术意见</h3>
+                <span className="count">
+                  第{' '}
+                  {a.revisionId === task.revisionId
+                    ? task.revisionCount
+                    : task.history.findIndex((v) => v.id === a.revisionId) + 1}{' '}
+                  版
+                </span>
                 <small>
                   {a.name} · {date(a.at)}
                   {a.own ? ' · 本人特授' : ''}
@@ -179,6 +187,8 @@ export function Detail({
               </small>
             </section>
           ))}
+          {task.status === 'AWAITING_REVISION' && <Respond task={task} />}
+          <Previous task={task} />
           {children}
           {task.conclusion && (
             <section className="panel report">

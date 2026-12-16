@@ -54,7 +54,9 @@ export function Reviews({ task }: { task: TaskView }) {
         <div className="review-alert">
           <b>{last.action === 'DELIVER' ? '交付已暂停' : '执行已暂停'}</b>
           <p>
-            等待库存服务的技术负责人裁决。
+            {last.decision === 'PROCEED'
+              ? '新版已通过模拟评审，原预警仍需技术负责人确认。'
+              : '等待库存服务的技术负责人裁决。'}
             {last.action === 'DELIVER' ? '可以审阅改动，当前版本不能推送。' : '工作 Agent 尚未启动。'}
           </p>
         </div>

@@ -48,8 +48,11 @@ function DecisionForm({ item, done }: { item: AlertDetail; done: (note: string) 
         <p className="subtext">
           发起人 {item.requester} · 库存服务 · 预警 v{item.version} · 任务 #{item.taskId.slice(0, 8)}
         </p>
+        <p>{item.instruction}</p>
+        {item.appeal && <p className="notice">发起人补充说明 · {item.appeal}</p>}
         <div className="review-alert">
           <b>{item.summary}</b>
+          {item.history.length > 0 && <p>同一预警下的新待办，需要你重新确认。</p>}
           <p>{item.inference}</p>
         </div>
         {item.required.map((text) => (

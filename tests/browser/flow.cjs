@@ -36,7 +36,7 @@ async function run() {
       await button('发起任务').click()
       await page.waitForURL('**/#task/*')
     }
-    if (process.argv.includes('decisions')) {
+    if (process.argv.includes('decisions') || process.argv.includes('revision')) {
       await switchTo('米娅')
       await start('开放全球活动')
       await visible('交付已暂停')
@@ -59,6 +59,29 @@ async function run() {
       await visible('建议把每秒轮询改为缓存 60 秒。')
       await visible('第 1 版 · 执行 1 次')
       await shot('advice')
+      if (process.argv.includes('revision')) {
+        await page.getByLabel('修订方案').selectOption('cache')
+        const input = page.getByLabel('我的修订说明')
+        assert.equal(await input.inputValue(), '')
+        await input.fill('将全球活动的库存结果在页面内缓存 60 秒，按新的方式验证。')
+        await button('提交修订').click()
+        await visible('第 2 版 · 执行 1 次')
+        await visible('交付已暂停')
+        await shot('revised')
+        await switchTo('Dave')
+        await button('技术裁决').click()
+        await button('查看预警 ' + id.slice(0, 8)).click()
+        await page.getByText(/2167 QPS/).waitFor()
+        await page.getByLabel('裁决理由或修订建议').fill('新版风险已核对，可以提交特性分支。')
+        await button('批准本次').click()
+        await button('确认批准').click()
+        await visible('本次批准已记录，未推送分支')
+        await switchTo('米娅')
+        await page.goto('/#task/' + id)
+        await page.locator('main').getByText('已就绪', { exact: true }).first().waitFor()
+        await shot('ready')
+        console.log('同一预警下修订后人工批准通过')
+      }
       assert.deepEqual(failures, [])
       console.log('人工查看与退回通过')
       return

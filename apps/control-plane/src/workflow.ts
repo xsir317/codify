@@ -102,12 +102,16 @@ export async function reviewStep(
   provide: SnapshotProvider,
   reviewer?: Reviewer,
 ) {
-  if (task.status !== 'REVIEWING' && task.status !== 'CHECKING') throw new Error('当前任务不在评审阶段')
-  const { target, coverage } = reviewSubject(
-    task,
-    actor,
-    task.status === 'REVIEWING' ? 'PLAN' : 'CHANGE',
-  )
+  let stage: ReviewTarget['stage']
+  if (task.status === 'REVIEWING') stage = 'PLAN'
+  else if (task.status === 'CHECKING') stage = 'CHANGE'
+  else if (task.status === 'AWAITING_REVISION') {
+    const last = task.workflow.reviews?.at(-1)
+    if (!last || holdFor(task, last)?.versions.at(-1)?.decision?.choice !== 'REVISE')
+      throw new Error('原预警不符')
+    stage = last.target.stage
+  } else throw new Error('当前任务不在评审阶段')
+  const { target, coverage } = reviewSubject(task, actor, stage)
   const id = randomUUID()
   const snapshot = await provide(id, needed(target.impact))
   if (snapshot.reviewId !== id) throw new Error('快照不属于本次评审')

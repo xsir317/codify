@@ -110,6 +110,8 @@ export interface AlertDetail extends AlertItem {
   subject: string
   revision: number
   capturedAt: string
+  instruction: string
+  appeal: string | null
   canApprove: boolean
   history: { choice: Choice; reason: string; at: string; actorId: string }[]
 }

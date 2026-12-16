@@ -64,6 +64,8 @@ export interface TaskView extends TaskSummary {
   events: TaskEvent[]
   elapsedMs: number | null
   cleaned: boolean | null
+  revisionId: string
+  history: { id: string; title: string; instruction: string; createdAt: string; attemptCount: number }[]
   revisionCount: number
   attemptCount: number
   stopping: boolean

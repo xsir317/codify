@@ -160,6 +160,10 @@ export function holdService(store: Store, who: Interaction) {
         capturedAt: saved.data.capturedAt,
         subject: review.target.subjectDigest,
         revision: task.revisions.length,
+        instruction: current(task).request.instruction,
+        appeal:
+          task.workflow.appeals?.findLast((a) => a.revisionId === current(task).id && a.holdId === id)
+            ?.evidence ?? null,
         metrics: disclose
           ? saved.data.metrics
               .filter((m) => finding.facts.some((f) => f.id === m.id))
