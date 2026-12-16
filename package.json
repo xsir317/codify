@@ -9,6 +9,7 @@
   "scripts": {
     "build": "pnpm --filter @codify/web build",
     "test:integration": "docker compose -p codify-test --profile test run --build --rm tests",
+    "replay": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/replay-cli.ts",
     "test:browser": "node tests/browser/flow.cjs",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test \"tests/*.test.ts\"",
     "test:docker": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test \"tests/docker/*.test.ts\"",

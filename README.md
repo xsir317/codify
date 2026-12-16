@@ -33,6 +33,8 @@ pnpm check
 
 `pnpm check` 执行 TypeScript 检查和单元测试。测试在临时目录中创建、核对并清理合成仓库，不使用当前检出的 Git 历史或远端。测试数据与对照答案见 [样本生成器](packages/sample/src/fixture.ts)。
 
+`pnpm replay` 按方案和变更阶段分别回放 [15 组标注样本](tests/replay.ts)。`pnpm replay --json` 输出每案的预期、模拟判断、依据和汇总。比率使用分子与分母表示。程序只验证固定响应下的决策逻辑和统计，不衡量真实模型能力或真实项目风险。
+
 启动 Docker 后，`pnpm test:docker` 可运行独立的容器测试。默认使用带 Node 24 和 Git 的 `mcr.microsoft.com/playwright:v1.64.1-noble`，可用 `CODIFY_TEST_IMAGE` 指定等价镜像。隔离排障测试只读挂载临时样本和模拟适配器，禁用网络。它从 Git 查到 `99707ba` 在 `activity/stock.mjs` 第 3 行引入每秒轮询，宿主再核对提交、行号和间隔。该结果未验证真实 OpenCode 的推理能力。
 
 集成测试用独立的 Compose 项目，避免与演示环境共用任务和工作区。
