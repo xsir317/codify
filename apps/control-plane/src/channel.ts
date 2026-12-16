@@ -1,0 +1,139 @@
+import type { IncomingMessage } from 'node:http'
+import {
+  generateKeyPairSync,
+  createPrivateKey,
+  createPublicKey,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { createServer } from 'node:https'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { once } from 'node:events'
+import { WebSocketServer, WebSocket } from 'ws'
+import {
+  checkEnvelope,
+  type Envelope,
+  type NodeAction,
+  type Reply,
+} from '../../../packages/shared/src/protocol.ts'
+
+// Single-host demo enrollment. The node mounts only the public material
+// and its own bearer token. The signing and TLS keys stay in a private volume.
+export function credentials(state: string, pair: string, host = 'control') {
+  const path = join(state, 'control.key')
+  if (!existsSync(path)) {
+    const { privateKey } = generateKeyPairSync('ed25519')
+    writeFileSync(path, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' })
+  }
+  const privateKey = createPrivateKey(readFileSync(path))
+  writeFileSync(
+    join(pair, 'control.pub'),
+    createPublicKey(privateKey).export({ type: 'spki', format: 'pem' }),
+  )
+  const token = randomBytes(32).toString('base64url')
+  writeFileSync(join(pair, 'node.token'), token, { mode: 0o600 })
+  const keyPath = join(state, 'channel.key')
+  const certPath = join(pair, 'channel.crt')
+  execFileSync(
+    'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-days',
+      '30',
+      '-subj',
+      '/CN=' + host,
+      '-addext',
+      'subjectAltName=DNS:' + host,
+      '-keyout',
+      keyPath,
+      '-out',
+      certPath,
+    ],
+    { stdio: 'ignore' },
+  )
+  return { privateKey, token, key: readFileSync(keyPath), cert: readFileSync(certPath) }
+}
+
+export async function openChannel(
+  keys: ReturnType<typeof credentials>,
+  handle: (action: NodeAction) => Promise<Reply>,
+  port: number,
+) {
+  const server = createServer({ cert: keys.cert, key: keys.key })
+  const auth = Buffer.from('Bearer ' + keys.token)
+  let current: WebSocket | undefined
+  const ws = new WebSocketServer({
+    server,
+    path: '/ws/runner',
+    maxPayload: 262144,
+    perMessageDeflate: false,
+    verifyClient: ({ req }: { req: IncomingMessage }) => {
+      const input = Buffer.from(req.headers.authorization ?? '')
+      return (
+        !current &&
+        !req.headers.origin &&
+        req.headers['x-codify-runner'] === 'local' &&
+        auth.length === input.length &&
+        timingSafeEqual(input, auth)
+      )
+    },
+  })
+  ws.on('connection', (socket) => {
+    current = socket
+    const sessionId = randomUUID()
+    const cache = new Map<string, string>()
+    let pending = Promise.resolve()
+    let lastSeen = Date.now()
+    const heartbeat = setInterval(() => {
+      if (Date.now() - lastSeen > 15000) socket.terminate()
+      else socket.ping()
+    }, 5000)
+    socket.on('pong', () => {
+      lastSeen = Date.now()
+    })
+    socket.on('error', () => socket.terminate())
+    socket.on('close', () => {
+      clearInterval(heartbeat)
+      if (current === socket) current = undefined
+    })
+    socket.send(JSON.stringify({ sessionId }))
+    socket.on('message', (raw) => {
+      pending = pending
+        .then(async () => {
+          if (current !== socket || socket.readyState !== WebSocket.OPEN) return
+          const request = JSON.parse(raw.toString()) as Envelope<NodeAction>
+          checkEnvelope(request, sessionId, Date.now())
+          const id = request.id
+          const previous = cache.get(id)
+          if (previous) {
+            socket.send(previous)
+            return
+          }
+          const data = await handle(request.data)
+          const reply = JSON.stringify({ version: 1, id, sessionId, sentAt: Date.now(), data })
+          cache.set(id, reply)
+          if (cache.size > 128) cache.delete(cache.keys().next().value!)
+          if (socket.readyState === WebSocket.OPEN) socket.send(reply)
+        })
+        .catch(() => socket.close(1008, 'invalid request'))
+    })
+  })
+  server.listen(port)
+  await once(server, 'listening')
+  return {
+    online: () => current?.readyState === WebSocket.OPEN,
+    port: (server.address() as { port: number }).port,
+    close: async () => {
+      current?.terminate()
+      ws.close()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}

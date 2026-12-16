@@ -22,6 +22,50 @@ services:
       timeout: 3s
       retries: 25
 
+  control:
+    build:
+      <<: *build
+      target: app
+    command: ["node", "apps/control-plane/src/main.ts"]
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *database
+    ports:
+      - "127.0.0.1:${CODIFY_PORT:-4317}:3000"
+    networks: [private, frontend]
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - signing:/state
+      - pairing:/pair
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+
+  runner:
+    build:
+      <<: *build
+      target: app
+    command: ["node", "apps/runner/src/main.ts"]
+    init: true
+    depends_on:
+      control:
+        condition: service_healthy
+      sandbox:
+        condition: service_started
+    networks: [private]
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - pairing:/pair:ro
+      - ledger:/state
+      - exchange:/exchange
+
   sandbox:
     build:
       <<: *build
@@ -57,6 +101,10 @@ services:
 volumes:
   database:
   exchange:
+  signing:
+  pairing:
+  ledger:
 networks:
+  frontend:
   private:
     internal: true

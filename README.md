@@ -6,6 +6,12 @@ Codify 让企业按项目授权员工使用不同的工作 Agent。员工可以�
 
 开发进展见 [v0.1 开发 Backlog](docs/BACKLOG.md)。按可复现的样本验证流程，工作 Agent 与外部服务可使用模拟实现。真实引擎的效果另行验证。
 
+## 本机演示
+
+使用 Docker Compose 的 Linux 容器模式。`docker compose up -d --build --wait` 启动 PostgreSQL、Fastify、Runner 和隔离工作容器。`http://127.0.0.1:4317/health` 返回 `runner: true` 后可接单。`docker compose down` 停止服务并保留演示数据。端口可通过 `CODIFY_PORT` 调整。
+
+只使用合成样本和本地演示身份。签名、数据库、Git、WSS、目录权限和容器实际运行，模拟 OpenCode 只识别登记的示例任务。控制面在本机生成签名密钥、节点令牌和自签名证书，工作容器不接收这些材料，也不挂载 Docker 控制接口。演示身份可自由切换，数据库使用演示配置，只适合本机验证，切勿接入真实仓库或对外开放。
+
 ## 本地开发
 
 准备 Node.js 22.14+、pnpm 11.1.3 和 Git。仓库根目录执行以下命令。
@@ -18,6 +24,15 @@ pnpm check
 `pnpm check` 执行 TypeScript 检查和单元测试。测试在临时目录中创建、核对并清理合成仓库，不使用当前检出的 Git 历史或远端。测试数据与对照答案见 [样本生成器](packages/sample/src/fixture.ts)。
 
 启动 Docker 后，`pnpm test:docker` 可运行独立的容器测试。默认使用带 Node 24 和 Git 的 `mcr.microsoft.com/playwright:v1.64.1-noble`，可用 `CODIFY_TEST_IMAGE` 指定等价镜像。隔离排障测试只读挂载临时样本和模拟适配器，禁用网络。它从 Git 查到 `99707ba` 在 `activity/stock.mjs` 第 3 行引入每秒轮询，宿主再核对提交、行号和间隔。该结果未验证真实 OpenCode 的推理能力。
+
+集成测试用独立的 Compose 项目，避免与演示环境共用任务和工作区。
+
+```sh
+docker compose -p codify-test --profile test run --rm --build tests
+docker compose -p codify-test --profile test down
+```
+
+默认镜像基于 `node:24-bookworm-slim`。如本机已缓存带 Git 和 OpenSSL 的 `mcr.microsoft.com/playwright:v1.64.1-noble`，可将 `CODIFY_NODE_IMAGE` 设为该镜像。两种配置都按同一份锁文件安装依赖。
 
 ## 一次活动页改动
 
