@@ -1,6 +1,7 @@
+import { decisionHistory } from './decision-history.ts'
 import { draft } from './artifacts.ts'
 import { randomUUID } from 'node:crypto'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type {
   Hold,
@@ -16,7 +17,7 @@ import { canDecide, holdFor, type Origin } from './authority.ts'
 import { current, note, requireCurrent, transition } from './tasks.ts'
 import { evaluateStep, release, reviewSubject, stale } from './workflow.ts'
 import type { Store, Transaction } from './store.ts'
-import { snapshots } from './schema.ts'
+import { snapshots, tasks } from './schema.ts'
 
 export interface Interaction {
   role: Role
@@ -252,5 +253,27 @@ export function holdService(store: Store, who: Interaction) {
       },
     )
   }
-  return { list, view, decide }
+  async function history() {
+    if (who.source !== 'person' || !who.role.decide?.length) return []
+    const mine = JSON.stringify([{ versions: [{ decision: { actorId } }] }])
+    const rows = await store.db
+      .select({ id: tasks.id, actorId: tasks.actorId })
+      .from(tasks)
+      .where(and(eq(tasks.projectId, projectId), sql`${tasks.workflow}->'holds' @> ${mine}::jsonb`))
+    if (!rows.length) return []
+    const items = await Promise.all(
+      rows.map(async (row) => ({
+        task: await store.get(row.id),
+        owner: await store.getRole(projectId, row.actorId),
+      })),
+    )
+    const actor = await store.getRole(projectId, actorId)
+    if (!actor) return []
+    return items
+      .flatMap(({ task, owner }) =>
+        task && owner ? decisionHistory(task, actor, who.source, owner.name) : [],
+      )
+      .sort((a, b) => b.decidedAt.localeCompare(a.decidedAt))
+  }
+  return { list, view, decide, history }
 }

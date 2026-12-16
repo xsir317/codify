@@ -117,3 +117,33 @@
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+.alert-tabs {
+  justify-content: flex-start;
+}
+.past-decision summary {
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 14px;
+}
+.past-decision summary > span {
+  font-weight: 600;
+}
+.past-decision summary > b {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-size: 13px;
+}
+.past-decision summary > b:after {
+  content: '⌄';
+  margin-left: 10px;
+  color: var(--sub);
+}
+.past-decision[open] summary > b:after {
+  content: '⌃';
+}
+.past-decision[open] summary {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+}

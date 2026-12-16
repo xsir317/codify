@@ -294,6 +294,7 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     return holdService(store, { role, source: 'person', session: sessionKey(req) })
   }
   app.get('/api/holds', async (req) => (await holds(req)).list())
+  app.get('/api/holds/history', async (req) => (await holds(req)).history())
   app.post('/api/holds/:id/view', async (req) => {
     const { id } = z.object({ id: z.uuid() }).parse(req.params)
     return (await holds(req)).view(id, viewInput.parse(req.body))

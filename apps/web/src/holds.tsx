@@ -1,9 +1,14 @@
 import { Changes } from './patch.tsx'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, ChevronRight, ShieldAlert, Inbox } from 'lucide-react'
-import type { AlertItem, AlertDetail, Choice } from '../../../packages/shared/src/review.ts'
+import type {
+  AlertItem,
+  AlertDetail,
+  Choice,
+  PastDecision,
+} from '../../../packages/shared/src/review.ts'
 import { descriptions, quantityText } from '../../../packages/shared/src/context.ts'
-import { date, Modal, message, request } from './ui.tsx'
+import { date, Modal, message, request, Status } from './ui.tsx'
 
 const labels = { APPROVE: '批准本次', REJECT: '拒绝方案', REVISE: '退回修改' }
 const confirmLabels = { APPROVE: '确认批准', REJECT: '确认拒绝', REVISE: '确认退回' }
@@ -155,8 +160,75 @@ function DecisionForm({ item, done }: { item: AlertDetail; done: (note: string) 
   )
 }
 
+function PastDecisions() {
+  const [rows, save] = useState<PastDecision[]>()
+  const [error, fail] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    request<PastDecision[]>('holds/history', undefined, controller.signal)
+      .then(save)
+      .catch((e) => {
+        if (!controller.signal.aborted) fail(message(e))
+      })
+    return () => controller.abort()
+  }, [])
+  if (error)
+    return (
+      <p role="alert" className="error">
+        {error}
+      </p>
+    )
+  if (!rows) return <p className="loading">正在读取历史决定…</p>
+  if (!rows.length)
+    return (
+      <div className="empty">
+        <Inbox size={20} />
+        暂无本人已处理的预警
+      </div>
+    )
+  return (
+    <div className="stack">
+      {rows.map((row) => (
+        <details key={row.reviewId} className="panel past-decision">
+          <summary>
+            <span>
+              {row.title} · 第 {row.revision} 版
+            </span>
+            <small>
+              #{row.taskId.slice(0, 8)} · {row.requester} · {date(row.decidedAt)}
+            </small>
+            <b
+              className={row.choice === 'APPROVE' ? 'green' : row.choice === 'REJECT' ? 'red' : 'amber'}
+            >
+              {labels[row.choice]}
+            </b>
+          </summary>
+          <p className="subtext">
+            库存服务 · {action(row)} · 预警 #{row.id.slice(0, 8)} v{row.version}
+          </p>
+          <p>{row.summary}</p>
+          <p>{row.inference ?? '当前无权查看历史估算。'}</p>
+          <h3>
+            {row.actor} 的决定{row.own ? ' · 本人特授' : ''}
+          </h3>
+          <p>{row.reason}</p>
+          <div className="facts">
+            裁决后的状态 <Status value={row.result} />
+          </div>
+          <div className="facts">
+            {row.noticedAt && <span>送达 {date(row.noticedAt)}</span>}
+            {row.viewedAt && <span>查看 {date(row.viewedAt)}</span>}
+            <span>裁决 {date(row.decidedAt)}</span>
+          </div>
+        </details>
+      ))}
+    </div>
+  )
+}
 export function Alerts({ items, refresh }: { items: AlertItem[]; refresh: () => void }) {
   const [item, select] = useState<AlertDetail>()
+  const [past, history] = useState(false)
+  const [version, refetch] = useState(0)
   const [note, notify] = useState('')
   const [error, fail] = useState('')
   async function read(row: AlertItem) {
@@ -188,52 +260,69 @@ export function Alerts({ items, refresh }: { items: AlertItem[]; refresh: () => 
     <>
       <div className="section-title">
         <h1>技术裁决</h1>
-        <span className="count">{items.length}</span>
-        <button className="quiet more" onClick={refresh}>
+        {!past && <span className="count">{items.length}</span>}
+        <button className="quiet more" onClick={() => (past ? refetch((v) => v + 1) : refresh())}>
           刷新
         </button>
       </div>
-      <p className="subtext">以下操作均已暂停。逐项查看当前版本的技术依据，再决定如何处理。</p>
-      {note && (
-        <p role="status" className="green">
-          {note}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-      <div className="rows">
-        {!items.length && (
-          <p className="empty">
-            <Inbox size={20} />
-            暂无待处理的技术预警
-          </p>
-        )}
-        {items.map((row) => (
-          <button
-            className="task-row"
-            aria-label={'查看预警 ' + row.taskId.slice(0, 8)}
-            key={row.id}
-            onClick={() => read(row)}
-          >
-            <span className="row-icon">
-              <ShieldAlert size={17} />
-            </span>
-            <span className="row-label">
-              <b>{row.title}</b>
-              <code>
-                #{row.taskId.slice(0, 8)} · {row.requester}
-                {row.own ? ' · 本人特授' : ''}
-              </code>
-            </span>
-            <span className="amber">暂停{action(row)}</span>
-            <time>{date(row.openedAt)}</time>
-            <ChevronRight size={15} />
-          </button>
-        ))}
+      <div className="filter alert-tabs">
+        <button aria-pressed={!past} onClick={() => history(false)}>
+          待我处理
+        </button>
+        <button aria-pressed={past} onClick={() => history(true)}>
+          我已处理
+        </button>
       </div>
+      {past ? (
+        <>
+          <p className="subtext">按裁决时间回看当时的依据和处理结果。历史决定仅供查看。</p>
+          <PastDecisions key={version} />
+        </>
+      ) : (
+        <>
+          <p className="subtext">以下操作均已暂停。逐项查看当前版本的技术依据，再决定如何处理。</p>
+          {note && (
+            <p role="status" className="green">
+              {note}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+          <div className="rows">
+            {!items.length && (
+              <p className="empty">
+                <Inbox size={20} />
+                暂无待处理的技术预警
+              </p>
+            )}
+            {items.map((row) => (
+              <button
+                className="task-row"
+                aria-label={'查看预警 ' + row.taskId.slice(0, 8)}
+                key={row.id}
+                onClick={() => read(row)}
+              >
+                <span className="row-icon">
+                  <ShieldAlert size={17} />
+                </span>
+                <span className="row-label">
+                  <b>{row.title}</b>
+                  <code>
+                    #{row.taskId.slice(0, 8)} · {row.requester}
+                    {row.own ? ' · 本人特授' : ''}
+                  </code>
+                </span>
+                <span className="amber">暂停{action(row)}</span>
+                <time>{date(row.openedAt)}</time>
+                <ChevronRight size={15} />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </>
   )
 }

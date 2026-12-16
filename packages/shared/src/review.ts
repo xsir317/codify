@@ -117,3 +117,15 @@ export interface AlertDetail extends AlertItem {
   canApprove: boolean
   history: { choice: Choice; reason: string; at: string; actorId: string }[]
 }
+export interface PastDecision extends AlertItem {
+  revision: number
+  choice: Choice
+  result: Decision['status']
+  reason: string
+  actor: string
+  noticedAt: string | null
+  viewedAt: string | null
+  decidedAt: string
+  summary: string
+  inference: string | null
+}

@@ -141,3 +141,51 @@ test('撤销裁决权后不能批准。已批准但尚未启动的尝试也要�
   assert.deepEqual((await eve('holds')).json(), [])
   assert.equal((await node.next()).type, 'idle')
 })
+test('我已处理按决定时的版本还原送达、查阅和裁决，受当下权限限制。回看无新操作凭据或事件', async (t) => {
+  const { as, create, run, get, changeRole } = await session(t)
+  const dave = await as('dave'),
+    eve = await as('eve'),
+    mira = await as('mira')
+  const id = await create('global', 'mira', '历史页不要直接返回这段完整请求')
+  await run()
+  const first = await openHold(dave, id)
+  await first.decide('REVISE', '需要降低每秒频率')
+  const returned = await get(id)
+  await mira('tasks/' + id + '/revisions', {
+    version: returned.events.length,
+    parentRevisionId: returned.revisions[0]!.id,
+    kind: 'cache',
+    instruction: '使用缓存，改变节奏',
+  })
+  await run()
+  const second = await openHold(dave, id)
+  await second.decide('APPROVE', '认可新版缓存')
+  const seq = (await get(id)).events.length
+  const history = await dave('holds/history')
+  assert.equal(history.statusCode, 200)
+  const records = history.json()
+  assert.equal(records.length, 2)
+  assert.equal(records[0].id, records[1].id)
+  assert.equal(records[0].revision, 2)
+  assert.equal(records[0].title, '缓存 60 秒')
+  assert.equal(records[0].choice, 'APPROVE')
+  assert.equal(records[0].result, 'READY')
+  assert.match(records[0].inference, /2167/)
+  assert.equal(records[1].revision, 1)
+  assert.equal(records[1].title, '开放全球活动')
+  assert.equal(records[1].choice, 'REVISE')
+  assert.equal(records[1].result, 'AWAITING_REVISION')
+  assert.match(records[1].inference, /12000/)
+  assert.ok(records[1].noticedAt <= records[1].viewedAt && records[1].viewedAt <= records[1].decidedAt)
+  assert.doesNotMatch(history.body, /receipt|binding|proof|requestDigest|patch|完整请求/)
+  assert.deepEqual((await eve('holds/history')).json(), [])
+  assert.deepEqual((await mira('holds/history')).json(), [])
+  await changeRole('dave', { contextRead: [] })
+  const restricted = await dave('holds/history')
+  assert.equal(restricted.json().length, 2)
+  assert.equal(restricted.json()[0].inference, null)
+  assert.doesNotMatch(restricted.body, /12000 QPS|2167 QPS/)
+  await changeRole('dave', { decide: [] })
+  assert.deepEqual((await dave('holds/history')).json(), [])
+  assert.equal((await get(id)).events.length, seq)
+})
