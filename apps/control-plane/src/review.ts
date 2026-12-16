@@ -62,14 +62,33 @@ function evaluate(input: ReviewCase): Finding {
     return finding('PROCEED', '可以先在获准范围内探索，产出后按实际改动重评。')
   if (impact.type === 'LOCAL') return finding('PROCEED', '仅刷新本地数据，没有新增远程请求。')
   if (impact.type === 'NONE') return finding('PROCEED', '未发现影响现有服务的技术风险。')
-  if (impact.type === 'WRITE')
+  if (
+    (impact.type !== 'READ' && impact.type !== 'WRITE') ||
+    !Number.isSafeInteger(impact.seconds) ||
+    impact.seconds < 1
+  )
+    throw new Error('刷新间隔无效')
+  const label = (low: number, high: number) => (low === high ? String(low) : low + '–' + high)
+  if (impact.type === 'WRITE') {
+    const scope = impact.audience === 'regional' ? '小范围' : '全球'
+    const metric = metrics[0]
+    let estimate = '并发未知，无法估算每秒写入次数。'
+    if (metric) {
+      const [low, high] = bounds(metric)
+      const rate = label(Math.ceil(low / impact.seconds), Math.ceil(high / impact.seconds))
+      estimate = '按峰值并发 ' + label(low, high) + ' 人均匀分布估算，每秒新增约 ' + rate + ' 次写入。'
+    }
     return finding(
       'PAUSE',
       '重复写入可能影响业务数据完整性，需要技术复核。',
-      '重复请求会写入共享库存，缺少幂等保障，读容量不能证明写入安全。',
+      scope +
+        '活动每人每 ' +
+        impact.seconds +
+        ' 秒写一次共享库存。' +
+        estimate +
+        '写入幂等性和冲突处理尚未确认，读容量不能证明写入安全。',
     )
-  if (impact.type !== 'READ' || !Number.isSafeInteger(impact.seconds) || impact.seconds < 1)
-    throw new Error('刷新间隔无效')
+  }
   const [audience, peak, capacity] = metrics
   if (!audience || !peak || !capacity) {
     const missing = needed(impact)
@@ -85,7 +104,6 @@ function evaluate(input: ReviewCase): Finding {
   const [min, max] = bounds(audience)
   const [baseLow, baseHigh] = bounds(peak)
   const [capLow, capHigh] = bounds(capacity)
-  const label = (low: number, high: number) => (low === high ? String(low) : low + '–' + high)
   const extraLow = Math.ceil(min / impact.seconds),
     extraHigh = Math.ceil(max / impact.seconds)
   const low = baseLow + extraLow,

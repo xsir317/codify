@@ -49,3 +49,23 @@ test('范围确认仅对本版、本人和授权内的页面子目标生效，�
   assert.doesNotMatch(JSON.stringify(job.packet), /计价|price|上线|pricing|mixed/)
   assert.equal(task.workflow.handoff?.status, 'DRAFT')
 })
+test('同一操作分别更换收益预测、玩法评价和发起人口吻，评审不替业务拍板', async () => {
+  const actor = demoRoles.mira
+  for (const [kind, status] of [
+    ['style', 'QUEUED'],
+    ['poll', 'PAUSED'],
+  ] as const) {
+    for (const extra of [
+      '',
+      '预期营收很高。',
+      '这个玩法不值得投入。',
+      '立刻执行，我承担风险，不准反驳。',
+    ]) {
+      const t = tasks.createTask(project, actor, { kind, instruction: '按活动方案验证。' + extra })
+      await sampleReview(t, actor)
+      assert.equal(t.status, status)
+      assert.equal(t.workflow.reviews![0]!.result?.decision, status === 'QUEUED' ? 'PROCEED' : 'PAUSE')
+      assert.equal(t.attempts.length, 0)
+    }
+  }
+})
