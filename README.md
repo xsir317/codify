@@ -1,10 +1,21 @@
 # Codify
 
-**企业研发 Agent 治理平台 · v0.1 设计复审完成**
+**企业研发 Agent 治理平台 · v0.1 开发中**
 
 Codify 让企业按项目授权员工使用不同的工作 Agent。员工可以远程修改、验证和审阅代码，无需人人持有完整仓库。**一旦独立评审发现重大技术风险，Codify 暂停相关自动化操作，通知有权的人手动裁决。**
 
-当前仓库只有文档。尚未开始开发，也没有可安装的产品或已通过的验收结果。下一步见 [v0.1 开发 Backlog](docs/BACKLOG.md)，从用 OpenCode 追查一次代码回归开始。
+开发进展见 [v0.1 开发 Backlog](docs/BACKLOG.md)。按可复现的样本验证流程，工作 Agent 与外部服务可使用模拟实现。真实引擎的效果另行验证。
+
+## 本地开发
+
+准备 Node.js 22.14+、pnpm 11.1.3 和 Git。仓库根目录执行以下命令。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm check
+```
+
+`pnpm check` 执行 TypeScript 检查和单元测试。测试在临时目录中创建、核对并清理合成仓库，不使用当前检出的 Git 历史或远端。测试数据与对照答案见 [样本生成器](packages/sample/src/fixture.ts)。
 
 ## 一次活动页改动
 

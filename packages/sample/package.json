@@ -1,0 +1,6 @@
+{
+  "name": "@codify/sample",
+  "private": true,
+  "type": "module",
+  "exports": "./src/fixture.ts"
+}
