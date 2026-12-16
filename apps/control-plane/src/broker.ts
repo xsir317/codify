@@ -102,7 +102,7 @@ export function broker(store: Store, project: Project, key: KeyObject) {
         transition(task, 'BLOCKED', '项目权限或基线已变化，停止派单')
         return { type: 'stop' }
       }
-      if (task.status === 'QUEUED') await refreshPlan(tx, task, r)
+      if (task.status === 'QUEUED' || task.status === 'DISPATCHED') await refreshPlan(store, tx, task, r)
       if (task.status === 'QUEUED') dispatch(task, p, r, key)
       const a = latest(task)
       if (!a || task.status !== 'DISPATCHED') return { type: 'idle' }
@@ -158,6 +158,10 @@ export function broker(store: Store, project: Project, key: KeyObject) {
         if (task.status !== 'RUNNING') return { type: 'stop' }
         a.leaseUntil = Math.min(until, now + 5000)
         return { type: 'lease', until: a.leaseUntil }
+      }
+      if (task.status === 'DISPATCHED' && (action.type === 'accept' || action.type === 'started')) {
+        await refreshPlan(store, tx, task, r)
+        if (a.finishedAt) return { type: 'stop' }
       }
       if (action.type === 'accept') {
         if (task.status !== 'DISPATCHED') return { type: 'stop' }

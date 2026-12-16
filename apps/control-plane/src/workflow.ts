@@ -1,3 +1,4 @@
+import { allowedByReview, holdFor, canDecide } from './authority.ts'
 import { randomUUID } from 'node:crypto'
 import { digest } from '../../../packages/shared/src/sign.ts'
 import type { Work } from '../../../packages/shared/src/dispatch.ts'
@@ -147,13 +148,41 @@ export async function stale(tx: Transaction, review: Review) {
     review.profileVersion !== (await profileVersion(tx, review.target.projectId))
   )
 }
-export async function refreshPlan(tx: Transaction, task: Task, owner: Role) {
-  if (requireWork(task, owner).kind === 'diagnose') return
+export async function validGate(
+  store: Store,
+  tx: Transaction,
+  task: Task,
+  owner: Role,
+  stage: ReviewTarget['stage'],
+) {
   const review = task.workflow.reviews?.at(-1)
-  if (!review || (await stale(tx, review))) {
-    transition(task, 'REVIEWING', '派单前重新核对项目依据')
-    await evaluateStep(tx, task, owner)
+  if (
+    !review ||
+    review.target.stage !== stage ||
+    !allowedByReview(task, review) ||
+    (await stale(tx, review))
+  )
+    return false
+  if (digest(reviewSubject(task, owner, stage).target) !== digest(review.target)) return false
+  const decision = holdFor(task, review)?.versions.at(-1)?.decision
+  if (!decision) return true
+  const actor = await store.getRole(task.projectId, decision.actorId, tx)
+  return (
+    actor?.version === decision.roleVersion &&
+    canDecide(actor, 'person', task.projectId, review.target.service, task.actorId)
+  )
+}
+export async function refreshPlan(store: Store, tx: Transaction, task: Task, owner: Role) {
+  if (requireWork(task, owner).kind === 'diagnose' || (await validGate(store, tx, task, owner, 'PLAN')))
+    return
+  if (task.status === 'DISPATCHED') {
+    const attempt = latest(task)
+    if (!attempt || attempt.startedAt) throw new Error('已有运行中的任务')
+    attempt.finishedAt = new Date().toISOString()
+    transition(task, 'QUEUED', '授权或依据变化，撤销尚未启动的派单')
   }
+  transition(task, 'REVIEWING', '派单前重新核对项目依据和裁决权')
+  await evaluateStep(tx, task, owner)
 }
 export async function recheck(
   tx: Transaction,

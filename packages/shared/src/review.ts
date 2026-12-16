@@ -52,6 +52,9 @@ export interface HoldVersion {
   reviewId: string
   revisionId: string
   openedAt: string
+  notices?: { actorId: string; at: string }[]
+  views?: { actorId: string; at: string; proof: string; roleVersion: number }[]
+  decision?: Decision
 }
 export interface Hold {
   id: string
@@ -68,4 +71,45 @@ export interface PublicReview {
   summary: string
   required: string[]
   createdAt: string
+}
+export type Choice = 'APPROVE' | 'REVISE' | 'REJECT'
+export interface Decision {
+  actorId: string
+  roleVersion: number
+  own: boolean
+  binding: string
+  requestDigest: string
+  at: string
+  expiresAt: string
+  choice: Choice
+  reason: string
+  status: import('./model.ts').TaskStatus
+}
+export interface AlertItem {
+  id: string
+  taskId: string
+  version: number
+  reviewId: string
+  action: ReviewTarget['action']
+  service: ReviewTarget['service']
+  title: string
+  requester: string
+  own: boolean
+  openedAt: string
+}
+export interface AlertDetail extends AlertItem {
+  binding: string
+  receipt: string
+  summary: string
+  inference: string
+  required: string[]
+  metrics: Pick<
+    import('./context.ts').Rated,
+    'slot' | 'unit' | 'definition' | 'value' | 'observedAt' | 'source' | 'basis' | 'validUntil'
+  >[]
+  subject: string
+  revision: number
+  capturedAt: string
+  canApprove: boolean
+  history: { choice: Choice; reason: string; at: string; actorId: string }[]
 }

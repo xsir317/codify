@@ -43,6 +43,13 @@
       "when": 1797436800005,
       "tag": "0005_evidence",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797436800006,
+      "tag": "0006_decisions",
+      "breakpoints": true
     }
   ]
 }

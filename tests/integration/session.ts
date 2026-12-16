@@ -1,3 +1,5 @@
+import { roles } from '../../apps/control-plane/src/schema.ts'
+import type { Role } from '../../packages/shared/src/model.ts'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -41,5 +43,14 @@ export async function session(t: TestContext) {
     assert.ok(result)
     return result
   }
-  return { ...env, node, keys, runner, link, run, create, get }
+  async function changeRole(actorId: string, update: Partial<Role>) {
+    const old = await store.getRole(project.id, actorId)
+    assert.ok(old)
+    const data = { ...old, ...update, version: old.version + 1 }
+    await store.db
+      .insert(roles)
+      .values({ projectId: project.id, actorId, data })
+      .onConflictDoUpdate({ target: [roles.projectId, roles.actorId], set: { data } })
+  }
+  return { ...env, changeRole, node, keys, runner, link, run, create, get }
 }

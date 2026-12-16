@@ -56,6 +56,7 @@ const statuses: Record<TaskStatus, string> = {
   ESCALATED: '需要协作',
   AWAITING_SCOPE: '等待范围确认',
   WAITING_EVIDENCE: '等待补证',
+  AWAITING_REVISION: '等待发起人修订',
   READY: '已就绪',
   DELIVERING: '交付中',
   COMPLETED: '已完成',

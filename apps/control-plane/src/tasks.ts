@@ -1,3 +1,4 @@
+import { allowedByReview } from './authority.ts'
 import { randomUUID, type KeyObject } from 'node:crypto'
 import { makeDispatch, filesFor, supports } from '../../../packages/shared/src/dispatch.ts'
 import {
@@ -22,9 +23,10 @@ const paths: Partial<Record<TaskStatus, TaskStatus[]>> = {
   CREATED: ['REVIEWING'],
   REVIEWING: ['QUEUED', 'AWAITING_SCOPE', 'ESCALATED', 'PAUSED', 'WAITING_EVIDENCE'],
   WAITING_EVIDENCE: ['REVIEWING', 'CHECKING'],
+  PAUSED: ['REVIEWING', 'CHECKING', 'AWAITING_REVISION'],
   AWAITING_SCOPE: ['REVIEWING'],
   QUEUED: ['DISPATCHED', 'REVIEWING'],
-  DISPATCHED: ['RUNNING'],
+  DISPATCHED: ['RUNNING', 'QUEUED'],
   RUNNING: ['CHECKING'],
   CHECKING: ['READY', 'PAUSED', 'WAITING_EVIDENCE'],
   READY: ['DELIVERING'],
@@ -174,7 +176,9 @@ export function requireCurrent(task: Task, project: Project, role: Role) {
 }
 export function dispatch(task: Task, project: Project, role: Role, key: KeyObject): Attempt {
   requireCurrent(task, project, role)
-  if (task.status !== 'QUEUED' || latest(task)) throw new Error('无法再次派单')
+  const previous = latest(task)
+  if (task.status !== 'QUEUED' || (previous && (previous.startedAt || !previous.finishedAt)))
+    throw new Error('无法再次派单')
   const rev = current(task)
   const id = randomUUID()
   const work = requireWork(task, role)
@@ -183,8 +187,7 @@ export function dispatch(task: Task, project: Project, role: Role, key: KeyObjec
     if (
       plan?.target.revisionId !== rev.id ||
       plan.target.stage !== 'PLAN' ||
-      plan.result?.decision !== 'PROCEED' ||
-      (plan.validUntil && Date.parse(plan.validUntil) <= Date.now())
+      !allowedByReview(task, plan)
     )
       throw new Error('缺少有效方案评审')
   }

@@ -28,6 +28,8 @@ export interface SessionInfo extends Member {
   roleVersion: number
   manage: boolean
   testEvidence: boolean
+  canDecide: boolean
+  decideOwn: boolean
   online: boolean
 }
 
@@ -44,6 +46,14 @@ export interface TaskSummary {
 export interface TaskView extends TaskSummary {
   instruction: string
   reviews: PublicReview[]
+  advice: {
+    name: string
+    choice: import('./review.ts').Choice
+    reason: string
+    own: boolean
+    at: string
+    revisionId: string
+  }[]
   access?: Access
   handoff?: Workflow['handoff']
   historyMode: GitScope['historyMode']

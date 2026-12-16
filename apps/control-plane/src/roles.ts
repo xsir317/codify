@@ -30,7 +30,17 @@ export const demoRoles = {
   carol: { ...member('carol', 'Carol', '测试工程师', limited), testEvidence: true },
   alice: { ...member('alice', 'Alice', '研发负责人', { ...full, write: ['pricing/**'] }), manage: true },
   mira: member('mira', '米娅', '活动开发者', { ...limited, write: ['activity/**'] }),
-  dave: member('dave', 'Dave', '库存技术负责人', { ...full, write: ['activity/**'] }),
+  dave: {
+    ...member('dave', 'Dave', '库存技术负责人', { ...full, write: ['activity/**'] }),
+    decide: ['inventory'],
+    contextRead: ['inventory'],
+  },
+  eve: {
+    ...member('eve', 'Eve', '技术总监 · 本人特授', { ...full, write: ['activity/**'] }),
+    decide: ['inventory'],
+    decideOwn: ['inventory'],
+    contextRead: ['inventory'],
+  },
 } satisfies Record<string, Role>
 
 export function assertMember(project: Project, role: Role, actorId: string) {

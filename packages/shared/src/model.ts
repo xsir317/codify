@@ -20,6 +20,9 @@ export interface Role {
   repo: RepoGrant
   manage?: boolean
   testEvidence?: boolean
+  decide?: string[]
+  decideOwn?: string[]
+  contextRead?: string[]
   canCreate: boolean
   observe: boolean
 }
@@ -32,6 +35,7 @@ export type TaskStatus =
   | 'RUNNING'
   | 'CHECKING'
   | 'AWAITING_SCOPE'
+  | 'AWAITING_REVISION'
   | 'WAITING_EVIDENCE'
   | 'ESCALATED'
   | 'PAUSED'

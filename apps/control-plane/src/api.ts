@@ -1,3 +1,4 @@
+import { holdService, decisionInput, viewInput, DecisionDenied } from './holds.ts'
 import { checkContract, pendingTests } from './evidence.ts'
 import { submitTask, evaluateStep, recheck } from './workflow.ts'
 import { contextService, profileInput, metricInput } from './profile.ts'
@@ -44,6 +45,7 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     return role
   }
   app.setErrorHandler((error, req, reply) => {
+    if (error instanceof DecisionDenied) return reply.code(403).send({ message: '无权裁决本次预警' })
     if (error instanceof ApiError) return reply.code(error.statusCode).send({ message: error.message })
     if (error instanceof z.ZodError || (error as { statusCode?: number }).statusCode === 400)
       return reply.code(400).send({ message: '请求内容无效，请检查后重试' })
@@ -90,6 +92,8 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       write: role.repo.write,
       manage: !!role.manage,
       testEvidence: !!role.testEvidence,
+      canDecide: !!role.decide?.length,
+      decideOwn: !!role.decide?.some((s) => role.decideOwn?.includes(s)),
       roleVersion: role.version,
       online: online(),
     }
@@ -159,6 +163,21 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       await recheck(tx, task, p, r, body)
       return { status: task.status }
     })
+  })
+  async function holds(req: FastifyRequest) {
+    const role = await member(req)
+    return holdService(store, { role, source: 'person', session: sessionKey(req) })
+  }
+  app.get('/api/holds', async (req) => (await holds(req)).list())
+  app.post('/api/holds/:id/view', async (req) => {
+    const { id } = z.object({ id: z.uuid() }).parse(req.params)
+    return (await holds(req)).view(id, viewInput.parse(req.body))
+  })
+  app.post('/api/holds/:id/decisions', async (req, reply) => {
+    const { id } = z.object({ id: z.uuid() }).parse(req.params)
+    const result = await (await holds(req)).decide(id, decisionInput.parse(req.body))
+    if (result.stale) return reply.code(409).send({ message: '资料已变化，请查看更新后的预警' })
+    return result
   })
   app.post('/api/tasks/:id/cancel', async (req) => {
     const actor = await member(req)

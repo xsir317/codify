@@ -33,6 +33,24 @@ export function projectTask(task: Task, viewer: Role): TaskView {
     ...taskSummary(task),
     instruction: rev.request.instruction,
     access: rev.access,
+    advice: (task.workflow.holds ?? [])
+      .flatMap((h) =>
+        h.versions.flatMap((v) =>
+          v.decision
+            ? [
+                {
+                  name: v.decision.actorId,
+                  choice: v.decision.choice,
+                  reason: v.decision.reason,
+                  own: v.decision.own,
+                  at: v.decision.at,
+                  revisionId: v.revisionId,
+                },
+              ]
+            : [],
+        ),
+      )
+      .sort((a, b) => a.at.localeCompare(b.at)),
     reviews: (task.workflow.reviews ?? []).map(({ id, target, result, createdAt }) => ({
       id,
       revisionId: target.revisionId,
