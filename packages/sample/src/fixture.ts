@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export interface Fixture {
@@ -57,7 +57,10 @@ export function createFixture(directory: string): Fixture {
   const regression = commit('Refresh stock in the background', '2026-01-02T00:00:00Z')
 
   unlinkSync(join(directory, 'pricing/retired.txt'))
-  write('activity/index.html', '<main><h1>冬日活动</h1><button>查看库存</button></main>')
+  mkdirSync(join(directory, 'activity/page'))
+  renameSync(join(directory, 'activity/style.css'), join(directory, 'activity/page/style.css'))
+  unlinkSync(join(directory, 'activity/index.html'))
+  write('activity/page/index.html', '<main><h1>冬日活动</h1><button>查看库存</button></main>')
   const head = commit('Update winter campaign copy and retire legacy note', '2026-01-03T00:00:00Z')
   return { before, regression, head, file, line: 3 }
 }

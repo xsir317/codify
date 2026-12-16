@@ -20,7 +20,7 @@ test('生成可重放的真实历史，能分辨轮询回归、基线和已删�
   assert.notEqual(head, regression)
   assert.equal(git('status', '--porcelain'), '')
   assert.equal(git('remote'), '')
-  assert.match(git('show', head + ':activity/index.html'), /库存/)
+  assert.match(git('show', head + ':activity/page/index.html'), /库存/)
   assert.match(git('ls-tree', '--name-only', 'HEAD'), /pricing/)
   assert.match(git('show', before + ':pricing/retired.txt'), /SAMPLE-HISTORY-ONLY/)
   assert.doesNotMatch(git('ls-tree', '-r', '--name-only', 'HEAD'), /retired.txt/)
@@ -31,7 +31,10 @@ test('生成可重放的真实历史，能分辨轮询回归、基线和已删�
     const src = git('show', rev + ':' + file)
     const mod = await import('data:text/javascript,' + encodeURIComponent(src))
     const delays: number[] = []
-    mod.showStock(() => {}, (_: unknown, ms: number) => delays.push(ms))
+    mod.showStock(
+      () => {},
+      (_: unknown, ms: number) => delays.push(ms),
+    )
     return delays
   }
   assert.deepEqual(await scheduledAt(before), [])
