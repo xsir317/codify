@@ -160,3 +160,41 @@ test('Bob 培训前无权修改，获权后新任务能交付，旧授权不能�
   assert.equal((await get(id)).status, 'COMPLETED')
   assert.equal((await get(oldId)).attempts.length, 0)
 })
+test('裁决权回收后，任务快照不再展示下载和直接交付。单纯复核只更新待办，绝不启动交付', async (t) => {
+  const { as, create, run, get, node, changeRole } = await session(t)
+  const mira = await as('mira'),
+    dave = await as('dave')
+  const id = await create('global')
+  await run()
+  const page = 'tasks/' + id
+  const view = async () => (await mira(page)).json()
+  const hold = await openHold(dave, id)
+  await hold.decide('APPROVE')
+  const valid = await view()
+  assert.equal(valid.canDownload, true)
+  assert.equal(valid.canDeliver, true)
+  await changeRole('dave', { decide: [] })
+  const after = await view()
+  assert.equal(after.canDownload, false)
+  assert.equal(after.canDeliver, false)
+  assert.equal(after.recheckDelivery, true)
+  const verify = await mira(page + '/deliveries', {
+    revisionId: after.revisionId,
+    version: after.version,
+    checkOnly: true,
+  })
+  assert.equal(verify.statusCode, 200, verify.body)
+  assert.equal((await view()).status, 'PAUSED')
+  assert.equal((await get(id)).workflow.delivery, undefined)
+  const next = await openHold(await as('eve'), id)
+  await next.decide('APPROVE')
+  const renewed = await view()
+  const again = await mira(page + '/deliveries', {
+    revisionId: renewed.revisionId,
+    version: renewed.version,
+    checkOnly: true,
+  })
+  assert.equal(again.statusCode, 200)
+  assert.equal((await get(id)).status, 'READY')
+  assert.equal((await node.next()).type, 'idle')
+})

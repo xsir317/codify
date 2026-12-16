@@ -36,6 +36,35 @@ async function run(modes) {
       await button('发起任务').click()
       await page.waitForURL('**/#task/*')
     }
+    if (modes.includes('recheck')) {
+      await switchTo('林夏')
+      await start('修改活动文案')
+      await button('创建本地 PR').waitFor()
+      const id = page.url().split('/').at(-1)
+      const admin = await browser.newContext({ baseURL })
+      try {
+        const login = await admin.request.post('/api/session', { data: { actorId: 'alice' } })
+        assert.equal(login.status(), 200)
+        const endpoint = '/api/admin/projects/order-center/context'
+        const { version, profile } = await (await admin.request.get(endpoint)).json()
+        const result = await admin.request.post(endpoint, { data: { version, profile } })
+        assert.equal(result.status(), 200)
+      } finally {
+        await admin.close()
+      }
+      await button('重新核对交付依据').waitFor()
+      assert.equal(await button('创建本地 PR').count(), 0)
+      assert.equal(await page.getByRole('link', { name: '下载补丁' }).count(), 0)
+      await button('重新核对交付依据').click()
+      await button('创建本地 PR').waitFor()
+      const view = await (await page.request.get('/api/tasks/' + id)).json()
+      assert.equal(view.status, 'READY')
+      assert.equal(view.delivery, undefined)
+      assert.equal(view.reviews.length, 3)
+      assert.deepEqual(failures, [])
+      console.log('项目依据变化时实时隐藏交付按钮，重新核对未创建分支')
+      return
+    }
     if (modes.includes('recovery')) {
       await switchTo('林夏')
       await start('调整按钮样式')

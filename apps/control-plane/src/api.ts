@@ -123,7 +123,16 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     const task = await store.get(id)
     if (!task || task.projectId !== role.projectId || task.actorId !== role.actorId)
       throw new ApiError(404, '任务不可见')
-    return projectTask(task, role)
+    const projected = projectTask(task, role)
+    if (projected.canDownload || projected.canDeliver) {
+      const valid = await store.db.transaction((tx) => validGate(store, tx, task, role, 'CHANGE'))
+      if (!valid) {
+        projected.canDownload = false
+        projected.recheckDelivery = projected.canDeliver
+        projected.canDeliver = false
+      }
+    }
+    return projected
   }
   app.get('/api/tasks', async (req) => {
     const role = await member(req)
@@ -298,10 +307,15 @@ export function createApi(store: Store, project: Project, online: () => boolean)
   app.post('/api/tasks/:id/deliveries', async (req, reply) => {
     const role = await member(req)
     const { id } = z.object({ id: z.uuid() }).parse(req.params)
-    const { version, revisionId } = z
-      .strictObject({ version: z.number().int(), revisionId: z.uuid() })
+    const { version, revisionId, checkOnly } = z
+      .strictObject({
+        version: z.number().int(),
+        revisionId: z.uuid(),
+        checkOnly: z.literal(true).optional(),
+      })
       .parse(req.body)
-    const result = await requestDelivery(store, role, id, version, revisionId)
+    const result = await requestDelivery(store, role, id, version, revisionId, checkOnly)
+    if (checkOnly) return { checked: true }
     if (!result) return reply.code(409).send({ message: '交付依据已变化，请查看最新核验结果后再确认' })
     return reply.code(202).send({ deliveryId: result })
   })

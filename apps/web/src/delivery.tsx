@@ -39,11 +39,12 @@ export function DeliveryPanel({ task }: { task: TaskView }) {
       wait(false)
     }
   }
-  async function deliver() {
+  async function deliver(checkOnly = false) {
     wait(true)
     fail('')
     try {
       await request('tasks/' + task.id + '/deliveries', {
+        ...(checkOnly ? { checkOnly: true } : {}),
         revisionId: task.revisionId,
         version: task.version,
       })
@@ -114,6 +115,14 @@ export function DeliveryPanel({ task }: { task: TaskView }) {
           </button>
         </div>
       )}
+      {task.recheckDelivery && (
+        <div className="actions">
+          <small>评审依据或裁决权限已变化，本次只复核，不创建分支。</small>
+          <button className="secondary" disabled={busy} onClick={() => deliver(true)}>
+            重新核对交付依据
+          </button>
+        </div>
+      )}
       {task.canDeliver && (
         <div className="actions">
           <small>
@@ -141,7 +150,7 @@ export function DeliveryPanel({ task }: { task: TaskView }) {
             <button className="secondary" onClick={() => show(false)}>
               返回审阅
             </button>
-            <button className="primary" disabled={busy} onClick={deliver}>
+            <button className="primary" disabled={busy} onClick={() => deliver()}>
               确认创建
             </button>
           </div>

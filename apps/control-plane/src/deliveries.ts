@@ -61,6 +61,7 @@ export function requestDelivery(
   id: string,
   version: number,
   revisionId: string,
+  checkOnly = false,
 ) {
   return store.change(id, async (task, p, owner, tx) => {
     if (task.actorId !== actor.actorId || task.projectId !== actor.projectId) throw new DeliveryDenied()
@@ -77,6 +78,7 @@ export function requestDelivery(
       await evaluateStep(tx, task, owner)
       return null
     }
+    if (checkOnly) return null
     task.workflow.delivery = { spec: job.spec, phase: 'PENDING', receipts: [] }
     transition(task, 'DELIVERING', '发起人确认本版交付，准备本地特性分支', 'human')
     return job.spec.deliveryId

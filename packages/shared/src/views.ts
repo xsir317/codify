@@ -65,6 +65,7 @@ export interface TaskView extends TaskSummary {
   baseCommitSha: string
   canDownload: boolean
   canDeliver: boolean
+  recheckDelivery?: boolean
   deliveryPlan?: Pick<DeliveryView, 'title' | 'body' | 'branch' | 'base'>
   delivery?: DeliveryView
   canObserve: boolean

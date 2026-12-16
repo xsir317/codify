@@ -1,13 +1,12 @@
 import { prText } from '../../../packages/shared/src/delivery.ts'
 import { digest } from '../../../packages/shared/src/sign.ts'
-import { targetFor } from './tasks.ts'
 import { senderView } from './handoff-state.ts'
 import { draft, downloadable, preview, canShare } from './artifacts.ts'
 import { titles, type TaskSummary, type TaskView } from '../../../packages/shared/src/views.ts'
 import type { Role, Task } from '../../../packages/shared/src/model.ts'
 import { readable } from '../../../packages/shared/src/scope.ts'
 import { diagnosisScope } from './roles.ts'
-import { current, latest } from './tasks.ts'
+import { current, latest, targetFor } from './tasks.ts'
 
 export function taskSummary(task: Task): TaskSummary {
   const { id, actorId, status, createdAt } = task
