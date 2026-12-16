@@ -55,6 +55,13 @@ test('Fastify 只从演示会话取身份，节点接单、获准启动和回报
   } as const
   await node.handle(finish)
   await node.handle(finish)
+  const detail = (await send('/api/tasks/' + taskId)).json()
+  assert.equal(detail.historyMode, 'snapshot')
+  assert.equal(detail.diagnosis.commit, null)
+  const stream = await send('/api/tasks/' + taskId + '/events')
+  assert.match(stream.body, /event: task/)
+  assert.doesNotMatch(stream.body, /signature|node.token/)
+  assert.equal((await send('/api/tasks')).json()[0].id, taskId)
   const task = await store.get(taskId)
   assert.equal(task?.attempts.length, 1)
   assert.equal(task?.status, 'COMPLETED')

@@ -1,0 +1,50 @@
+import { titles, type TaskSummary, type TaskView } from '../../../packages/shared/src/views.ts'
+import type { Role, Task } from '../../../packages/shared/src/model.ts'
+import { readable } from '../../../packages/shared/src/scope.ts'
+import { diagnosisScope } from './roles.ts'
+import { current, latest } from './tasks.ts'
+
+export function taskSummary(task: Task): TaskSummary {
+  const { id, actorId, status, createdAt } = task
+  const { kind } = current(task).request
+  return { id, actorId, status, createdAt, version: task.events.length, title: titles[kind], kind }
+}
+export function projectTask(task: Task, viewer: Role): TaskView {
+  if (!viewer.active || task.projectId !== viewer.projectId || task.actorId !== viewer.actorId)
+    throw new Error('任务不可见')
+  const rev = current(task)
+  const attempt = latest(task)
+  const result = attempt?.result
+  const now = diagnosisScope(viewer)
+  const initial = attempt?.packet.manifest.git ?? now
+  const full = now.historyMode === 'full' && initial.historyMode === 'full'
+  const evidence = result?.ok ? result.diagnosis : null
+  const diagnosis =
+    evidence && readable(now, evidence.file)
+      ? { ...evidence, commit: full ? evidence.commit : null }
+      : null
+  let conclusion = ''
+  if (diagnosis) {
+    conclusion = diagnosis.commit
+      ? '库存页每秒请求一次。Git 历史确认了首次引入轮询的提交。'
+      : '库存页每秒请求一次。当前权限范围不含完整历史，无法确认引入轮询的提交。'
+  } else if (result?.ok) conclusion = '排障完成，当前权限无法查看代码依据。'
+  return {
+    ...taskSummary(task),
+    instruction: rev.request.instruction,
+    historyMode: full ? 'full' : 'snapshot',
+    workspaceMode: initial.workspaceMode,
+    conclusion,
+    diagnosis,
+    events: task.events,
+    elapsedMs: result?.elapsedMs ?? null,
+    cleaned: result?.cleaned ?? null,
+    revisionCount: task.revisions.length,
+    attemptCount: task.attempts.filter((a) => a.revisionId === rev.id).length,
+  }
+}
+
+// A complete, freshly authorized snapshot also covers gaps after reconnect.
+export function eventFrame(view: TaskView) {
+  return 'id: ' + view.version + '\nevent: task\ndata: ' + JSON.stringify(view) + '\n\n'
+}

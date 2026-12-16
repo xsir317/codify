@@ -125,11 +125,17 @@ export function connect(url: string) {
       return result
     })
   }
-  function list(projectId: string, statuses?: TaskStatus[], limit = 50) {
+  function list(projectId: string, statuses?: TaskStatus[], limit = 50, actorId?: string) {
     return db
       .select()
       .from(tasks)
-      .where(and(eq(tasks.projectId, projectId), statuses ? inArray(tasks.status, statuses) : undefined))
+      .where(
+        and(
+          eq(tasks.projectId, projectId),
+          statuses ? inArray(tasks.status, statuses) : undefined,
+          actorId ? eq(tasks.actorId, actorId) : undefined,
+        ),
+      )
       .orderBy(statuses ? asc(tasks.createdAt) : desc(tasks.createdAt))
       .limit(limit)
   }

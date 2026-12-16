@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { terminal } from '../../../packages/shared/src/model.ts'
+import { eventFrame, projectTask, taskSummary } from './views.ts'
 import Fastify, { type FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import type { Project } from '../../../packages/shared/src/model.ts'
@@ -65,13 +68,14 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     return { actorId }
   })
   app.get('/api/me', async (req) => {
-    const { actorId, name, title, ...role } = await member(req)
+    const role = await member(req)
+    const { actorId, name, title } = role
     return {
       actorId,
       name,
       title,
       project: { id: project.id, name: project.name },
-      scope: diagnosisScope({ ...role, actorId, name, title }),
+      scope: diagnosisScope(role),
       online: online(),
     }
   })
@@ -82,6 +86,52 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     const task = createTask(project, role, input)
     await store.create(task)
     return reply.code(201).send({ id: task.id, status: task.status })
+  })
+  async function view(req: FastifyRequest) {
+    const role = await member(req)
+    const { id } = z.object({ id: z.uuid() }).parse(req.params)
+    const task = await store.get(id)
+    if (!task || task.projectId !== role.projectId || task.actorId !== role.actorId)
+      throw new ApiError(404, '任务不可见')
+    return projectTask(task, role)
+  }
+  app.get('/api/tasks', async (req) => {
+    const role = await member(req)
+    const rows = await store.list(project.id, undefined, 30, role.actorId)
+    const entries = await Promise.all(rows.map((r) => store.get(r.id)))
+    return entries.flatMap((t) => (t ? [taskSummary(t)] : []))
+  })
+  app.get('/api/tasks/:id', view)
+  app.get('/api/tasks/:id/events', async (req, reply) => {
+    let current = await view(req)
+    reply.hijack()
+    const stream = reply.raw
+    stream.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Accel-Buffering': 'no',
+    })
+    try {
+      let previous = ''
+      let heartbeat = Date.now()
+      while (!stream.destroyed) {
+        const frame = eventFrame(current)
+        if (frame !== previous) {
+          if (!stream.write(frame)) break
+          previous = frame
+        } else if (Date.now() - heartbeat > 10000) {
+          stream.write(': ping\n\n')
+          heartbeat = Date.now()
+        }
+        if (terminal(current.status)) break
+        await delay(350)
+        if (!stream.destroyed) current = await view(req)
+      }
+    } catch {
+      if (!stream.destroyed) stream.write('event: revoked\ndata: {}\n\n')
+    } finally {
+      stream.end()
+    }
   })
   return app
 }
