@@ -160,6 +160,25 @@ export function Detail({
             </section>
           )}
           <Reviews task={task} />
+          {task.advice.map((a) => (
+            <section className="panel" key={a.at}>
+              <div className="section-title">
+                <h3>技术意见</h3>
+                <small>
+                  {a.name} · {date(a.at)}
+                  {a.own ? ' · 本人特授' : ''}
+                </small>
+              </div>
+              <p>{a.reason}</p>
+              <small>
+                {a.choice === 'REVISE'
+                  ? '退回修改 · 意见只交给发起人，未发送给工作 Agent'
+                  : a.choice === 'APPROVE'
+                    ? '已批准本次受阻动作'
+                    : '已拒绝本版方案'}
+              </small>
+            </section>
+          ))}
           {children}
           {task.conclusion && (
             <section className="panel report">

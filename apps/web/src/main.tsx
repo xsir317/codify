@@ -1,3 +1,5 @@
+import { Alerts } from './holds.tsx'
+import type { AlertItem } from '../../../packages/shared/src/review.ts'
 import { TestQueue } from './review.tsx'
 import { Settings } from './settings.tsx'
 import { useEffect, useState } from 'react'
@@ -5,6 +7,7 @@ import { createRoot } from 'react-dom/client'
 import {
   Box,
   ClipboardCheck,
+  Bell,
   ChevronDown,
   ChevronsUpDown,
   ChevronRight,
@@ -121,6 +124,13 @@ function Workspace({
   const [task, setTask] = useState<TaskView | null>(null)
   const [online, setOnline] = useState(me.online)
   const [error, setError] = useState('')
+  const [alerts, setAlerts] = useState<AlertItem[]>([])
+  function checkAlerts() {
+    if (me.canDecide)
+      void request<AlertItem[]>('holds')
+        .then(setAlerts)
+        .catch((e) => setError(message(e)))
+  }
   const detail = route.startsWith('task/') ? route.slice(5) : null
   const open = (path: string) => {
     setDrawer(false)
@@ -174,8 +184,10 @@ function Workspace({
       }
     }
     void refresh()
+    checkAlerts()
     const interval = setInterval(() => {
       void health()
+      checkAlerts()
       if (!detail) void refresh()
     }, 10000)
     let source: EventSource | undefined
@@ -241,6 +253,16 @@ function Workspace({
             <FolderGit2 size={18} />
             项目概览
           </button>
+          {me.canDecide && (
+            <button
+              className={route === 'alerts' ? 'selected' : ''}
+              aria-label="技术裁决"
+              onClick={() => open('alerts')}
+            >
+              <Bell size={18} />
+              技术裁决{alerts.length > 0 && <span className="count">{alerts.length}</span>}
+            </button>
+          )}
           {me.testEvidence && (
             <button className={route === 'evidence' ? 'selected' : ''} onClick={() => open('evidence')}>
               <ClipboardCheck size={18} />
@@ -319,7 +341,9 @@ function Workspace({
               {error}
             </div>
           )}
-          {route === 'evidence' && me.testEvidence ? (
+          {route === 'alerts' && me.canDecide ? (
+            <Alerts items={alerts} refresh={checkAlerts} />
+          ) : route === 'evidence' && me.testEvidence ? (
             <TestQueue />
           ) : route === 'settings' && me.manage ? (
             <Settings me={me} members={members} />
@@ -390,6 +414,18 @@ function Workspace({
                   <p>{me.scope.readableGlobs.join('、') || '无'}</p>
                 </div>
               </div>
+              {me.canDecide && (
+                <div className="setting">
+                  <Bell size={18} />
+                  <div>
+                    <b>库存服务技术裁决</b>
+                    <p>
+                      {me.decideOwn ? '有明确的本人任务裁决特授。' : '仅可处理他人的任务。'}
+                      需本人查看预警后操作。
+                    </p>
+                  </div>
+                </div>
+              )}
               <div className="setting">
                 <ShieldCheck size={18} />
                 <div>

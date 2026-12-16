@@ -28,11 +28,40 @@ async function run() {
     const switchTo = async (name) => {
       await button('切换演示身份').click()
       await button('切换为 ' + name).click()
+      await page.locator('.account b').filter({ hasText: name }).waitFor()
+      await button('发起任务').waitFor()
     }
     const start = async (name) => {
       await button(name).click()
       await button('发起任务').click()
       await page.waitForURL('**/#task/*')
+    }
+    if (process.argv.includes('decisions')) {
+      await switchTo('米娅')
+      await start('开放全球活动')
+      await visible('交付已暂停')
+      const id = page.url().split('/').at(-1)
+      await switchTo('Dave')
+      await button('技术裁决').click()
+      await button('查看预警 ' + id.slice(0, 8)).click()
+      await page
+        .getByText(/12000 QPS/)
+        .first()
+        .waitFor()
+      await page.getByLabel('裁决理由或修订建议').fill('建议把每秒轮询改为缓存 60 秒。')
+      await shot('decision')
+      await button('退回修改').click()
+      await button('确认退回').click()
+      await visible('已退回，等待发起人处理')
+      await switchTo('米娅')
+      await page.goto('/#task/' + id)
+      await visible('等待发起人修订')
+      await visible('建议把每秒轮询改为缓存 60 秒。')
+      await visible('第 1 版 · 执行 1 次')
+      await shot('advice')
+      assert.deepEqual(failures, [])
+      console.log('人工查看与退回通过')
+      return
     }
     if (process.argv.includes('review')) {
       await switchTo('米娅')

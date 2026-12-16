@@ -47,3 +47,32 @@
   margin-top: 6px;
   border-radius: 8px;
 }
+.alert-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+  margin: 18px 0;
+  gap: 12px;
+}
+.alert-metrics > div {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 13px;
+  display: grid;
+  gap: 3px;
+}
+.alert-metrics strong {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.alert-metrics small {
+  display: block;
+}
+.review-form .actions button {
+  margin-left: 0;
+}
+.review-form .actions button:nth-last-child(2) {
+  margin-left: auto;
+}
+.review-form p {
+  overflow-wrap: anywhere;
+}
