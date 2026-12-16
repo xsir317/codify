@@ -56,7 +56,7 @@ docker compose -p codify-test --profile test down
 
 默认镜像基于 `node:24-bookworm-slim`。如本机已缓存带 Git 和 OpenSSL 的 `mcr.microsoft.com/playwright:v1.64.1-noble`，可将 `CODIFY_NODE_IMAGE` 设为该镜像。两种配置都按同一份锁文件安装依赖。
 
-前端执行 `pnpm build` 构建，开发时可在 Compose 启动后执行 `pnpm --filter @codify/web dev`。`pnpm test:browser` 使用可选的 Playwright 模块（可通过 `PLAYWRIGHT_MODULE` 指向已有安装），自动在本机样本中创建任务，截图写入临时目录。默认使用 Chromium，已安装 Edge 时可设 `BROWSER_CHANNEL=msedge`。
+前端执行 `pnpm build` 构建，开发时可在 Compose 启动后执行 `pnpm --filter @codify/web dev`。`pnpm test:browser` 使用可选的 Playwright 模块（可通过 `PLAYWRIGHT_MODULE` 指向已有安装），自动在本机样本中创建任务，截图写入临时目录。默认使用 Chromium，已安装 Edge 时可设 `BROWSER_CHANNEL=msedge`。`pnpm test:browser demo` 依次演示排障、改动审阅、观摩、部分授权、交接、拒绝、补证、人工复核和两次本地 PR。会保留合成任务与模拟 PR，可设置 `CODIFY_URL` 指向独立演示实例。
 
 ## 一次活动页改动
 

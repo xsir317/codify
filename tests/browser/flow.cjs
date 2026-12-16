@@ -4,7 +4,7 @@ const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
 const { tmpdir } = require('node:os')
 
-async function run() {
+async function run(modes) {
   const baseURL = process.env.CODIFY_URL || 'http://127.0.0.1:4317'
   const output = process.env.CODIFY_SCREENSHOTS || join(tmpdir(), 'codify-browser')
   mkdirSync(output, { recursive: true })
@@ -36,7 +36,7 @@ async function run() {
       await button('发起任务').click()
       await page.waitForURL('**/#task/*')
     }
-    if (process.argv.includes('recovery')) {
+    if (modes.includes('recovery')) {
       await switchTo('林夏')
       await start('调整按钮样式')
       await visible('改动差异')
@@ -81,7 +81,7 @@ async function run() {
       console.log('模拟未知与缺失回执的两种浏览器恢复操作通过')
       return
     }
-    if (process.argv.includes('delivery')) {
+    if (modes.includes('delivery')) {
       await switchTo('林夏')
       await start('修改活动文案')
       await visible('改动差异')
@@ -106,7 +106,7 @@ async function run() {
       console.log('浏览器逐版确认、实际分支与模拟 PR、刷新和手机布局通过')
       return
     }
-    if (process.argv.includes('handoffs')) {
+    if (modes.includes('handoffs')) {
       await switchTo('Carol')
       await start('修改计价规则')
       const source = page.url().split('/').at(-1)
@@ -143,7 +143,7 @@ async function run() {
       console.log('交接草稿、明确发送、接手新任务与结果反馈通过')
       return
     }
-    if (process.argv.includes('artifacts')) {
+    if (modes.includes('artifacts')) {
       await switchTo('林夏')
       await start('调整按钮样式')
       await visible('改动差异')
@@ -173,7 +173,35 @@ async function run() {
       console.log('本机下载、开放观摩与手机预览通过')
       return
     }
-    if (process.argv.includes('decisions') || process.argv.includes('revision')) {
+    if (modes.includes('reject')) {
+      await switchTo('米娅')
+      await start('写入线上数据')
+      await visible('已阻止')
+      await visible('第 1 版 · 执行 0 次')
+      assert.equal(await button('创建本地 PR').count(), 0)
+      await button('返回工作台').click()
+      await start('全球每秒回源')
+      await visible('执行已暂停')
+      const id = page.url().split('/').at(-1)
+      await switchTo('Dave')
+      await button('技术裁决').click()
+      await button('查看预警 ' + id.slice(0, 8)).click()
+      await page.getByLabel('裁决理由或修订建议').fill('全球逐秒回源超过承载范围，拒绝本版。')
+      await button('拒绝方案').click()
+      await button('确认拒绝').click()
+      await visible('已拒绝本版方案')
+      await switchTo('米娅')
+      await page.goto('/#task/' + id)
+      await page.locator('main').getByText('已阻止', { exact: true }).waitFor()
+      await visible('第 1 版 · 执行 0 次')
+      assert.equal(await button('提交修订').count(), 0)
+      assert.equal(await button('创建本地 PR').count(), 0)
+      await shot('rejected')
+      assert.deepEqual(failures, [])
+      console.log('直接线上写入被拒绝，人工否决后执行次数仍为零')
+      return
+    }
+    if (modes.includes('decisions') || modes.includes('revision')) {
       await switchTo('米娅')
       await start('开放全球活动')
       await visible('交付已暂停')
@@ -196,7 +224,7 @@ async function run() {
       await visible('建议把每秒轮询改为缓存 60 秒。')
       await visible('第 1 版 · 执行 1 次')
       await shot('advice')
-      if (process.argv.includes('revision')) {
+      if (modes.includes('revision')) {
         await page.getByLabel('修订方案').selectOption('cache')
         const input = page.getByLabel('我的修订说明')
         assert.equal(await input.inputValue(), '')
@@ -217,13 +245,27 @@ async function run() {
         await page.goto('/#task/' + id)
         await page.locator('main').getByText('已就绪', { exact: true }).first().waitFor()
         await shot('ready')
+        if (modes.includes('finish')) {
+          const prior = page.locator('details.prior')
+          await prior.locator('summary').first().click()
+          await prior.getByText('activity/audience.json', { exact: true }).waitFor()
+          await prior.locator('summary').first().click()
+          await button('创建本地 PR').click()
+          await button('确认创建').click()
+          await visible('已创建模拟 PR')
+          await shot('revised-pr')
+          const final = await (await page.request.get('/api/tasks/' + id)).json()
+          assert.equal(final.revisionCount, 2)
+          assert.equal(final.delivery.branch, 'codify/' + id + '/' + final.revisionId)
+          console.log('获批后由发起人确认交付，第 2 版 PR 已记录', final.delivery.pr)
+        }
         console.log('同一预警下修订后人工批准通过')
       }
       assert.deepEqual(failures, [])
       console.log('人工查看与退回通过')
       return
     }
-    if (process.argv.includes('review')) {
+    if (modes.includes('review')) {
       await switchTo('米娅')
       await start('全球每秒回源')
       await visible('执行已暂停')
@@ -252,7 +294,7 @@ async function run() {
       console.log('方案叫停、交付暂停、验证补证通过')
       return
     }
-    if (process.argv.includes('scope')) {
+    if (modes.includes('scope')) {
       await button('切换演示身份').click()
       await button('切换为 林夏').click()
       await button('改按钮和计价').click()
@@ -268,7 +310,7 @@ async function run() {
       console.log('独立范围确认通过')
       return
     }
-    if (process.argv.includes('profile')) {
+    if (modes.includes('profile')) {
       await button('项目设置').click()
       const field = page.getByLabel('全球峰值并发', { exact: true })
       await field.waitFor()
@@ -284,7 +326,7 @@ async function run() {
       console.log('项目画像验证通过')
       return
     }
-    if (process.argv.includes('stop')) {
+    if (modes.includes('stop')) {
       await button('发起任务').click()
       await button('取消任务').click()
       await visible('已取消')
@@ -293,7 +335,7 @@ async function run() {
       console.log('主动取消通过')
       return
     }
-    if (process.argv.includes('assets')) {
+    if (modes.includes('assets')) {
       await button('项目设置').click()
       await button('导入目录').click()
       await visible('确认目录归属')
@@ -340,7 +382,24 @@ async function run() {
     await browser.close()
   }
 }
-run().catch((error) => {
+async function main() {
+  const modes = process.argv.slice(2)
+  if (!modes.includes('demo')) return run(modes)
+  for (const scenario of [
+    [],
+    ['artifacts'],
+    ['scope'],
+    ['handoffs'],
+    ['reject'],
+    ['review'],
+    ['revision', 'finish'],
+    ['delivery'],
+  ]) {
+    await run(scenario)
+  }
+  console.log('Codify 本机演示流程全部通过')
+}
+main().catch((error) => {
   console.error(error)
   process.exitCode = 1
 })
