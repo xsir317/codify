@@ -160,6 +160,7 @@ export function connect(url: string) {
       if (enabled === role.repo.write.includes(page)) return role
       role.repo.write = enabled ? [...role.repo.write, page] : role.repo.write.filter((g) => g !== page)
       if (actorId === 'bob') role.title = enabled ? '新人 · 页面开发' : '新人 · 只读'
+      role.createPr = enabled
       role.version++
       await tx.update(roles).set({ data: role }).where(match)
       await tx

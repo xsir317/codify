@@ -23,6 +23,7 @@ export interface Role {
   decide?: string[]
   decideOwn?: string[]
   contextRead?: string[]
+  createPr?: boolean
   canCreate: boolean
   observe: boolean
 }

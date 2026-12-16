@@ -58,9 +58,14 @@ export const sandbox = {
 } as const
 export const validityMs = 120_000
 
-function permissions(target: Target, work: Work, scope: GitScope, at: number) {
+export function featureBranch(target: Pick<Target, 'taskId' | 'revisionId'>) {
+  return 'codify/' + target.taskId + '/' + target.revisionId
+}
+function permissions(target: Target, work: Work, scope: GitScope, at: number, allow: boolean) {
   if (Object.keys(work).length !== 1 || !supports(work, scope)) throw new Error('不支持的执行请求')
-  const git = { ...scope, allowCreatePr: false, targetBranch: null as string | null }
+  const allowCreatePr =
+    allow === true && scope.workspaceMode === 'write_isolated' && work.kind !== 'diagnose'
+  const git = { ...scope, allowCreatePr, targetBranch: allowCreatePr ? featureBranch(target) : null }
   return {
     ...target,
     version: '1.0',
@@ -84,8 +89,9 @@ export function makeDispatch(
   scope: GitScope,
   at: number,
   key: KeyObject,
+  allowCreatePr = false,
 ): Dispatch {
-  return { work, manifest: sign('execute', permissions(target, work, scope, at), key) }
+  return { work, manifest: sign('execute', permissions(target, work, scope, at, allowCreatePr), key) }
 }
 
 export function workspaceScope({
@@ -107,7 +113,13 @@ export function verifyDispatch(
   const at = Date.parse(data.issuedAt)
   if (!Number.isFinite(at) || !Number.isFinite(now) || now < at - 5000 || now >= at + validityMs)
     throw new Error('超出清单有效期')
-  const required = permissions(expected, packet.work, workspaceScope(data.git), at)
+  const required = permissions(
+    expected,
+    packet.work,
+    workspaceScope(data.git),
+    at,
+    data.git.allowCreatePr,
+  )
   if (!isDeepStrictEqual(required, data)) throw new Error('执行许可与任务不符')
   return packet.manifest
 }

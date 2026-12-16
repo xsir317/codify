@@ -22,7 +22,7 @@ const passed: Extract<import('../packages/shared/src/model.ts').RunResult, { dia
   elapsedMs: 123,
 }
 async function edit() {
-  const role = demoRoles.lin
+  const role = { ...demoRoles.lin, createPr: false }
   const task = createTask(project, role, request)
   await sampleReview(task, role)
   const a = dispatch(task, project, role, key)
@@ -31,7 +31,7 @@ async function edit() {
   ackStart(task, a.id)
   return { task, id: a.id }
 }
-test('页面开发者获得最小写权限，独立复核完成才可审阅差异，等待确认时不能自动推送', async () => {
+test('仅授予草稿权的页面开发者获得最小写权限，独立复核完成才可审阅差异，等待确认时不能自动推送', async () => {
   const { task, id } = await edit()
   report(task, id, structuredClone(passed))
   assert.equal(task.status, 'CHECKING')

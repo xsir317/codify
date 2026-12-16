@@ -208,6 +208,7 @@ export function dispatch(task: Task, project: Project, role: Role, key: KeyObjec
     scopeFor(role, work),
     Date.now(),
     key,
+    role.createPr === true,
   )
   const attempt: Attempt = {
     id,

@@ -19,6 +19,7 @@ function member(actorId: string, name: string, title: string, repo: RepoGrant): 
     version: 1,
     repo,
     canCreate: true,
+    createPr: repo.write.length > 0,
     observe: true,
   }
 }

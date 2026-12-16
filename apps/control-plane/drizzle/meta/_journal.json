@@ -50,6 +50,13 @@
       "when": 1797436800006,
       "tag": "0006_decisions",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797436800007,
+      "tag": "0007_local_pr",
+      "breakpoints": true
     }
   ]
 }
