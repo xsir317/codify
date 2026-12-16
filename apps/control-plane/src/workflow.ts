@@ -47,6 +47,10 @@ export function reviewSubject(task: Task, actor: Role, stage: ReviewTarget['stag
     environment: 'production',
     impact,
   }
+  const test = task.workflow.evidence?.findLast(
+    (e) => e.revisionId === rev.id && e.subjectDigest === target.subjectDigest,
+  )
+  if (test && impact.type === 'CONTRACT') target.impact = { ...impact, evidence: test.outcome }
   const coverage = stage === 'PLAN' ? [target.subjectDigest] : patch!.changes.map((c) => digest(c))
   return { target, coverage }
 }

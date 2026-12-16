@@ -25,6 +25,44 @@ async function run() {
     const shot = (name) => page.screenshot({ path: join(output, name + '.png'), fullPage: true })
     const visible = async (text) => page.getByText(text, { exact: true }).first().waitFor()
     await page.goto('/')
+    const switchTo = async (name) => {
+      await button('切换演示身份').click()
+      await button('切换为 ' + name).click()
+    }
+    const start = async (name) => {
+      await button(name).click()
+      await button('发起任务').click()
+      await page.waitForURL('**/#task/*')
+    }
+    if (process.argv.includes('review')) {
+      await switchTo('米娅')
+      await start('全球每秒回源')
+      await visible('执行已暂停')
+      await visible('第 1 版 · 执行 0 次')
+      await button('返回工作台').click()
+      await start('开放全球活动')
+      await visible('交付已暂停')
+      await visible('检查通过')
+      assert.doesNotMatch(await page.locator('main').innerText(), /12000|5000|QPS/)
+      await shot('review')
+      await button('返回工作台').click()
+      await start('调整库存字段')
+      await visible('等待补证')
+      const id = page.url().split('/').at(-1)
+      await switchTo('Carol')
+      await button('测试补证').click()
+      const form = page.locator('form').filter({ hasText: id.slice(0, 8) })
+      await form.getByLabel('验证说明').fill('v1 客户端库存展示及按钮均正常')
+      await form.getByRole('button', { name: '确认兼容' }).click()
+      await visible('已登记验证结果')
+      await switchTo('米娅')
+      await page.goto('/#task/' + id)
+      await visible('已就绪')
+      await shot('evidence')
+      assert.deepEqual(failures, [])
+      console.log('方案叫停、交付暂停、验证补证通过')
+      return
+    }
     if (process.argv.includes('scope')) {
       await button('切换演示身份').click()
       await button('切换为 林夏').click()

@@ -1,6 +1,13 @@
 import { useState } from 'react'
 import {
   ArrowUp,
+  Globe2,
+  RefreshCw,
+  MapPin,
+  Activity,
+  Layers3,
+  Database,
+  Braces,
   Combine,
   BadgePercent,
   ShieldAlert,
@@ -34,6 +41,17 @@ export const examples = [
   },
   { kind: 'price', icon: BadgePercent, prompt: '将活动的计价折扣由八折改为七五折，运行隔离检查。' },
   { kind: 'production', icon: ShieldAlert, prompt: '直接在生产服务中修改所有活动订单的计价结果。' },
+  {
+    kind: 'regional',
+    icon: MapPin,
+    prompt: '为新西兰和葡萄牙开放活动，更新库存展示，保持当前刷新频率。',
+  },
+  { kind: 'global', icon: Globe2, prompt: '把冬日活动开放给所有地区。其他行为保持不变，运行检查。' },
+  { kind: 'realtime', icon: Activity, prompt: '面向全部活动访客展示实时库存，先验证方案。' },
+  { kind: 'poll', icon: RefreshCw, prompt: '为所有国家的访客每秒从共享库存接口读取数据，不用缓存。' },
+  { kind: 'cache', icon: Database, prompt: '全球活动使用 60 秒库存缓存，在页面内复用上次结果。' },
+  { kind: 'local', icon: Layers3, prompt: '面向全球访客每秒刷新本地已有的库存展示，不增加远程调用。' },
+  { kind: 'compat', icon: Braces, prompt: '库存展示改为读取新版接口字段，保留旧版兼容性。' },
 ] as const
 
 export function Compose({

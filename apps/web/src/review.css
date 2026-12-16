@@ -1,0 +1,49 @@
+.panel.review-panel h3,
+.review-row {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.review-row {
+  border-top: 1px solid var(--line);
+  margin-top: 15px;
+  padding-top: 14px;
+  align-items: flex-start;
+  font-size: 14px;
+}
+.review-row > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.review-row strong {
+  margin-right: 8px;
+}
+.review-row p,
+.review-alert p {
+  margin: 5px 0 0;
+  color: var(--sub);
+  font-size: 14px;
+  line-height: 1.75;
+}
+.review-alert {
+  margin-top: 18px;
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: #fff5ea;
+  color: #a24b0d;
+}
+.review-form label {
+  display: block;
+  font-size: 14px;
+  margin-top: 18px;
+}
+.review-form textarea {
+  padding: 12px;
+  width: 100%;
+  font: inherit;
+  border: 1px solid #dce0ec;
+  min-height: 94px;
+  resize: vertical;
+  margin-top: 6px;
+  border-radius: 8px;
+}

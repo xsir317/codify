@@ -1,3 +1,4 @@
+import { checkContract, pendingTests } from './evidence.ts'
 import { submitTask, evaluateStep, recheck } from './workflow.ts'
 import { contextService, profileInput, metricInput } from './profile.ts'
 import { requestStop } from './stop.ts'
@@ -88,6 +89,7 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       allowed: allowedWork(role),
       write: role.repo.write,
       manage: !!role.manage,
+      testEvidence: !!role.testEvidence,
       roleVersion: role.version,
       online: online(),
     }
@@ -127,6 +129,25 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       await evaluateStep(tx, task, owner)
       return { status: task.status }
     })
+  })
+  async function tester(req: FastifyRequest) {
+    const role = await member(req)
+    if (!role.testEvidence) throw new ApiError(403, '需要指定的验证权限')
+    return role
+  }
+  app.get('/api/evidence', async (req) => pendingTests(store, await tester(req)))
+  app.post('/api/evidence/:id', async (req) => {
+    const role = await tester(req)
+    const { id } = z.object({ id: z.uuid() }).parse(req.params)
+    const body = z
+      .strictObject({
+        version: z.number().int(),
+        reviewId: z.uuid(),
+        outcome: z.enum(['PASS', 'FAIL']),
+        detail: z.string().trim().min(1).max(500),
+      })
+      .parse(req.body)
+    return checkContract(store, role, id, body)
   })
   app.post('/api/tasks/:id/evidence', async (req) => {
     const actor = await member(req)

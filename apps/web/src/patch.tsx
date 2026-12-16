@@ -10,12 +10,7 @@ export function PatchPanel({ task, patch }: { task: TaskView; patch: Patch }) {
         <GitCompareArrows size={18} />
         改动差异
       </h3>
-      <p>
-        {task.kind === 'style'
-          ? '更新了库存按钮的背景色、圆角与内边距。'
-          : '修改了活动页标题，保留了库存按钮。'}
-        本次改动保存在隔离草稿中，未推送分支。
-      </p>
+      <p>{patch.changes.length} 个文件有改动。当前仅供审阅，未推送分支。</p>
       {patch.changes.map((change) => (
         <div key={change.path} className="patch-file">
           <div className="file-header">
@@ -42,7 +37,7 @@ export function PatchPanel({ task, patch }: { task: TaskView; patch: Patch }) {
           检查通过
         </strong>
         <span>
-          页面结构 · 退出码 {patch.exitCode} · {task.elapsedMs} ms
+          隔离检查 · 退出码 {patch.exitCode} · {task.elapsedMs} ms
         </span>
       </div>
       <small>

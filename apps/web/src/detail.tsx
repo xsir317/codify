@@ -1,3 +1,4 @@
+import { Reviews } from './review.tsx'
 import { terminal } from '../../../packages/shared/src/model.ts'
 import { request, message } from './ui.tsx'
 import { PatchPanel } from './patch.tsx'
@@ -158,6 +159,7 @@ export function Detail({
               <p>建议由 Alice 接手。确认页面范围不会发送计价需求。</p>
             </section>
           )}
+          <Reviews task={task} />
           {children}
           {task.conclusion && (
             <section className="panel report">

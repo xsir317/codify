@@ -27,6 +27,7 @@ export interface SessionInfo extends Member {
   write: string[]
   roleVersion: number
   manage: boolean
+  testEvidence: boolean
   online: boolean
 }
 
@@ -56,4 +57,12 @@ export interface TaskView extends TaskSummary {
   revisionCount: number
   attemptCount: number
   stopping: boolean
+}
+export interface EvidenceRequest {
+  taskId: string
+  reviewId: string
+  version: number
+  title: string
+  subject: string
+  required: string[]
 }

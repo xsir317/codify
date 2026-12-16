@@ -19,6 +19,7 @@ export interface Role {
   version: number
   repo: RepoGrant
   manage?: boolean
+  testEvidence?: boolean
   canCreate: boolean
   observe: boolean
 }
@@ -48,6 +49,16 @@ export type Access = {
 }
 export type ScopeChoice = 'INDEPENDENT' | 'RESOLVED'
 export interface Workflow {
+  evidence?: {
+    revisionId: string
+    reviewId: string
+    subjectDigest: string
+    actorId: string
+    roleVersion: number
+    outcome: 'PASS' | 'FAIL'
+    detail: string
+    createdAt: string
+  }[]
   reviews?: Review[]
   holds?: Hold[]
   scope?: { choice: ScopeChoice; revisionId: string; at: string; actorId: string }

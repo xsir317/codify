@@ -27,7 +27,7 @@ const full = { read: ['**'], write: [], history: true }
 export const demoRoles = {
   bob: member('bob', 'Bob', '新人 · 只读', limited),
   lin: member('lin', '林夏', '产品经理', { ...limited, write: ['activity/page/**'] }),
-  carol: member('carol', 'Carol', '测试工程师', limited),
+  carol: { ...member('carol', 'Carol', '测试工程师', limited), testEvidence: true },
   alice: { ...member('alice', 'Alice', '研发负责人', { ...full, write: ['pricing/**'] }), manage: true },
   mira: member('mira', '米娅', '活动开发者', { ...limited, write: ['activity/**'] }),
   dave: member('dave', 'Dave', '库存技术负责人', { ...full, write: ['activity/**'] }),

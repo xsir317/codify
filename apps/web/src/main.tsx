@@ -1,8 +1,10 @@
+import { TestQueue } from './review.tsx'
 import { Settings } from './settings.tsx'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Box,
+  ClipboardCheck,
   ChevronDown,
   ChevronsUpDown,
   ChevronRight,
@@ -239,6 +241,12 @@ function Workspace({
             <FolderGit2 size={18} />
             项目概览
           </button>
+          {me.testEvidence && (
+            <button className={route === 'evidence' ? 'selected' : ''} onClick={() => open('evidence')}>
+              <ClipboardCheck size={18} />
+              测试补证
+            </button>
+          )}
           {me.manage && (
             <button className={route === 'settings' ? 'selected' : ''} onClick={() => open('settings')}>
               <Settings2 size={18} />
@@ -311,7 +319,9 @@ function Workspace({
               {error}
             </div>
           )}
-          {route === 'settings' && me.manage ? (
+          {route === 'evidence' && me.testEvidence ? (
+            <TestQueue />
+          ) : route === 'settings' && me.manage ? (
             <Settings me={me} members={members} />
           ) : detail ? (
             task ? (
