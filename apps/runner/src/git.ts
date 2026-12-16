@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 
 // Only the registered synthetic repository and fresh private copies are used.
 // Never import a caller's Git configuration, SSH agent or credential helpers.
-export function git(directory: string, args: string[], input?: string) {
+export function git(directory: string, args: string[], input?: string, commitDate?: string) {
   return execFileSync('git', args, {
     cwd: directory,
     windowsHide: true,
@@ -18,6 +18,8 @@ export function git(directory: string, args: string[], input?: string) {
       GIT_TERMINAL_PROMPT: '0',
       GIT_ALLOW_PROTOCOL: 'file',
       GIT_NO_REPLACE_OBJECTS: '1',
+      GIT_AUTHOR_DATE: commitDate,
+      GIT_COMMITTER_DATE: commitDate,
       GIT_AUTHOR_NAME: 'Codify Runner',
       GIT_AUTHOR_EMAIL: 'runner@example.invalid',
       GIT_COMMITTER_NAME: 'Codify Runner',

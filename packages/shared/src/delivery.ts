@@ -14,6 +14,8 @@ import {
 import { writable } from './scope.ts'
 import { titles } from './views.ts'
 
+export type Finding = 'CONFIRMED' | 'ABSENT' | 'CONFLICT' | 'UNKNOWN'
+export const localPrRef = (deliveryId: string) => 'local-pr/' + deliveryId
 export type DeliveryStep = 'PUSH' | 'PR'
 export type DeliverySpec = {
   deliveryId: string
