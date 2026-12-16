@@ -1,3 +1,4 @@
+import { Changes } from './patch.tsx'
 import { useState } from 'react'
 import { ArrowLeft, ChevronRight, ShieldAlert, Inbox } from 'lucide-react'
 import type { AlertItem, AlertDetail, Choice } from '../../../packages/shared/src/review.ts'
@@ -87,6 +88,13 @@ function DecisionForm({ item, done }: { item: AlertDetail; done: (note: string) 
       </section>
       <section className="panel review-form">
         <h3>人工裁决</h3>
+        {item.patch && <Changes patch={item.patch} />}
+        {item.previousPatch && (
+          <details>
+            <summary>上一版差异</summary>
+            <Changes patch={item.previousPatch} />
+          </details>
+        )}
         {item.history.map((h) => (
           <p key={h.at}>
             {h.actorId} · {labels[h.choice]} · {h.reason}

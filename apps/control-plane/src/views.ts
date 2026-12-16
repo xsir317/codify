@@ -1,3 +1,4 @@
+import { draft, downloadable, preview, canShare } from './artifacts.ts'
 import { titles, type TaskSummary, type TaskView } from '../../../packages/shared/src/views.ts'
 import type { Role, Task } from '../../../packages/shared/src/model.ts'
 import { readable } from '../../../packages/shared/src/scope.ts'
@@ -15,6 +16,7 @@ export function projectTask(task: Task, viewer: Role): TaskView {
   const rev = current(task)
   const attempt = latest(task)
   const result = attempt?.result
+  const visiblePatch = draft(task, viewer)
   const now = diagnosisScope(viewer)
   const initial = attempt?.packet.manifest.git ?? now
   const full = now.historyMode === 'full' && initial.historyMode === 'full'
@@ -66,27 +68,26 @@ export function projectTask(task: Task, viewer: Role): TaskView {
     workspaceMode: initial.workspaceMode,
     conclusion,
     diagnosis,
-    patch:
-      ['READY', 'COMPLETED', 'PAUSED', 'WAITING_EVIDENCE', 'AWAITING_REVISION'].includes(task.status) &&
-      result?.ok &&
-      result.patch &&
-      result.patch.changes.every((c) => readable(now, c.path))
-        ? result.patch
-        : null,
+    patch: visiblePatch,
+    preview: visiblePatch ? preview(visiblePatch.changes) : null,
+    canDownload: downloadable(task, viewer),
+    canObserve: canShare(task, viewer),
+    observing: task.workflow.observation?.revisionId === rev.id,
+    omitted: !!result?.ok && !!result.patch && !visiblePatch,
+    baseCommitSha: rev.baseCommitSha,
     events: task.events,
     elapsedMs: result?.elapsedMs ?? null,
     cleaned: result?.cleaned ?? null,
     stopping: !!attempt?.stop && !attempt.finishedAt,
     revisionId: rev.id,
-    history: task.revisions
-      .slice(0, -1)
-      .map((r) => ({
-        id: r.id,
-        title: titles[r.request.kind],
-        instruction: r.request.instruction,
-        createdAt: r.createdAt,
-        attemptCount: task.attempts.filter((a) => a.revisionId === r.id && a.startedAt).length,
-      })),
+    history: task.revisions.slice(0, -1).map((r) => ({
+      id: r.id,
+      title: titles[r.request.kind],
+      patch: draft(task, viewer, r.id),
+      instruction: r.request.instruction,
+      createdAt: r.createdAt,
+      attemptCount: task.attempts.filter((a) => a.revisionId === r.id && a.startedAt).length,
+    })),
     revisionCount: task.revisions.length,
     attemptCount: task.attempts.filter((a) => a.revisionId === rev.id && a.startedAt).length,
   }

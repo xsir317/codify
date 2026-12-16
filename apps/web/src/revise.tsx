@@ -1,3 +1,4 @@
+import { Changes } from './patch.tsx'
 import { useState } from 'react'
 import { titles, type TaskView } from '../../../packages/shared/src/views.ts'
 import { request, message, date } from './ui.tsx'
@@ -105,6 +106,7 @@ export function Previous({ task }: { task: TaskView }) {
             {date(v.createdAt)} · 执行 {v.attemptCount} 次
           </small>
           <p>{v.instruction}</p>
+          {v.patch && <Changes patch={v.patch} />}
           {task.reviews
             .filter((r) => r.revisionId === v.id)
             .map((r) => (

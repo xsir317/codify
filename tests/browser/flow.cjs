@@ -36,6 +36,36 @@ async function run() {
       await button('发起任务').click()
       await page.waitForURL('**/#task/*')
     }
+    if (process.argv.includes('artifacts')) {
+      await switchTo('林夏')
+      await start('调整按钮样式')
+      await visible('改动差异')
+      await visible('活动页预览')
+      await visible('查看库存')
+      const pending = page.waitForEvent('download')
+      await page.getByRole('link', { name: '下载补丁' }).click()
+      const download = await pending
+      assert.ok(download.suggestedFilename().endsWith('.patch'))
+      assert.equal(await download.failure(), null)
+      await button('开放观摩').click()
+      await button('停止观摩').waitFor()
+      await shot('author')
+      const id = page.url().split('/').at(-1)
+      await switchTo('Bob')
+      await button('任务观摩').click()
+      const item = page
+        .locator('section')
+        .filter({ hasText: id.slice(0, 8) })
+        .last()
+      await item.getByText('查看库存', { exact: true }).waitFor()
+      assert.doesNotMatch(await item.innerText(), /下载补丁|style.css|background|修改前/)
+      await page.setViewportSize({ width: 390, height: 844 })
+      await shot('observe')
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      assert.deepEqual(failures, [])
+      console.log('本机下载、开放观摩与手机预览通过')
+      return
+    }
     if (process.argv.includes('decisions') || process.argv.includes('revision')) {
       await switchTo('米娅')
       await start('开放全球活动')

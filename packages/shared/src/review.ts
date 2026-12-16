@@ -98,6 +98,8 @@ export interface AlertItem {
   openedAt: string
 }
 export interface AlertDetail extends AlertItem {
+  patch: import('./artifacts.ts').Patch | null
+  previousPatch: import('./artifacts.ts').Patch | null
   binding: string
   receipt: string
   summary: string

@@ -1,48 +1,194 @@
-import { CheckCircle2, FileCode2, GitCompareArrows } from 'lucide-react'
-import type { Patch } from '../../../packages/shared/src/artifacts.ts'
-import type { TaskView } from '../../../packages/shared/src/views.ts'
+import { useEffect, useState } from 'react'
+import { CheckCircle2, FileCode2, GitCompareArrows, Download, Eye, Inbox } from 'lucide-react'
+import type { Patch, PagePreview } from '../../../packages/shared/src/artifacts.ts'
+import type { TaskView, Observed } from '../../../packages/shared/src/views.ts'
+import { request, message, date, Status } from './ui.tsx'
 import './patch.css'
 
-export function PatchPanel({ task, patch }: { task: TaskView; patch: Patch }) {
+function Preview({ page }: { page: PagePreview }) {
   return (
-    <section className="panel diff">
-      <h3>
-        <GitCompareArrows size={18} />
-        改动差异
-      </h3>
-      <p>{patch.changes.length} 个文件有改动。当前仅供审阅，未推送分支。</p>
-      {patch.changes.map((change) => (
-        <div key={change.path} className="patch-file">
-          <div className="file-header">
+    <div className="page-preview">
+      <div className="file-header">
+        <Eye size={15} />
+        <b>活动页预览</b>
+        <small>静态样本 · 未连接库存接口</small>
+      </div>
+      <div className="sample-page">
+        <strong>{page.title}</strong>
+        <span className={page.accent ? 'accent' : ''}>查看库存</span>
+      </div>
+    </div>
+  )
+}
+
+export function Changes({ patch }: { patch: Patch }) {
+  return (
+    <>
+      {patch.changes.map(({ path, before, after }) => (
+        <details key={path} className="patch-file" open>
+          <summary className="file-header">
             <FileCode2 size={15} />
-            <code>{change.path}</code>
-          </div>
-          {change.before && (
-            <pre className="old">
+            <code>{path}</code>
+            <small>
+              {!before ? '新增' : !after ? '删除' : '修改'}
+              {before?.mode !== after?.mode &&
+                ' · ' + [before?.mode, after?.mode].filter(Boolean).join(' → ')}
+            </small>
+          </summary>
+          {before && (
+            <pre className="old" aria-label="修改前">
               <span>−</span>
-              <code>{change.before.text.trimEnd()}</code>
+              <code>{before.text.replace(/\n$/, '')}</code>
             </pre>
           )}
-          {change.after && (
-            <pre className="added">
+          {after && (
+            <pre className="added" aria-label="修改后">
               <span>+</span>
-              <code>{change.after.text.trimEnd()}</code>
+              <code>{after.text.replace(/\n$/, '')}</code>
             </pre>
           )}
-        </div>
+        </details>
       ))}
       <div className="checks">
         <strong>
           <CheckCircle2 size={15} />
           检查通过
         </strong>
-        <span>
-          隔离检查 · 退出码 {patch.exitCode} · {task.elapsedMs} ms
-        </span>
+        <span>隔离检查 · 退出码 {patch.exitCode}</span>
       </div>
-      <small>
-        尚未验证{patch.untested.join('、')}。{task.cleaned && '工作区已回收。'}
-      </small>
+      {patch.untested.length > 0 && <small>尚未验证{patch.untested.join('、')}。</small>}
+    </>
+  )
+}
+export function Share({ task }: { task: TaskView }) {
+  const [busy, wait] = useState(false)
+  const [error, fail] = useState('')
+  const [updated, refresh] = useState<boolean>()
+  const observing = updated ?? task.observing
+  useEffect(() => refresh(undefined), [task.version])
+  async function toggle() {
+    wait(true)
+    fail('')
+    try {
+      const path = 'tasks/' + task.id
+      const current = await request<TaskView>(path)
+      if (current.revisionId !== task.revisionId || current.observing !== observing)
+        throw new Error('页面版本已变化，请重新确认')
+      await request(path + '/observe', { version: current.version, visible: !observing })
+      refresh(!observing)
+    } catch (e) {
+      fail(message(e))
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <div className="checks">
+      <button className="quiet" disabled={busy} onClick={toggle}>
+        <Eye size={15} />
+        {observing ? '停止观摩' : '开放观摩'}
+      </button>
+      <small>仅分享本版进度与静态效果给有权成员</small>
+      {error && (
+        <span role="alert" className="red">
+          {error}
+        </span>
+      )}
+    </div>
+  )
+}
+export function PatchPanel({ task, patch }: { task: TaskView; patch: Patch }) {
+  return (
+    <section className="panel diff">
+      <div className="section-title">
+        <h3>
+          <GitCompareArrows size={18} />
+          改动差异
+        </h3>
+        {task.canDownload && (
+          <a
+            className="patch-link"
+            download
+            href={'/api/tasks/' + task.id + '/patch/' + task.revisionId}
+          >
+            <Download size={15} />
+            下载补丁
+          </a>
+        )}
+      </div>
+      <p>
+        {patch.changes.length} 个文件 · 基线{' '}
+        <code title={task.baseCommitSha}>{task.baseCommitSha.slice(0, 7)}</code> · 执行 {task.elapsedMs}{' '}
+        ms{task.cleaned && ' · 工作区已回收'}
+      </p>
+      {task.preview && <Preview page={task.preview} />}
+      <Changes patch={patch} />
     </section>
+  )
+}
+export function Observations() {
+  const [items, set] = useState<Observed[]>()
+  const [error, fail] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function refresh() {
+      try {
+        const rows = await request<Observed[]>('observations', undefined, controller.signal)
+        set(rows)
+        fail('')
+      } catch (e) {
+        set(undefined)
+        fail(message(e))
+      }
+      if (!controller.signal.aborted) timer = setTimeout(refresh, 5000)
+    }
+    void refresh()
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [])
+  return (
+    <>
+      <div className="section-title">
+        <h1>任务观摩</h1>
+        <span className="count">{items?.length ?? 0}</span>
+      </div>
+      <p className="subtext">同事分享的活动页任务，仅展示已授权的进度和静态效果。</p>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {items?.length === 0 && (
+        <p className="empty">
+          <Inbox size={20} />
+          还没有同事开放观摩
+        </p>
+      )}
+      <div className="stack">
+        {items?.map((item) => (
+          <section key={item.id} className="panel">
+            <div className="section-title">
+              <h3>{item.title}</h3>
+              <Status value={item.status} />
+            </div>
+            <p>
+              {item.requester} · {date(item.at)} · <code>#{item.id.slice(0, 8)}</code>
+            </p>
+            {item.preview && <Preview page={item.preview} />}
+            {item.checksPassed && (
+              <div className="checks">
+                <strong>
+                  <CheckCircle2 size={15} />
+                  样本检查通过
+                </strong>
+              </div>
+            )}
+          </section>
+        ))}
+      </div>
+    </>
   )
 }

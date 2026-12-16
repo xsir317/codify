@@ -23,3 +23,7 @@ export interface Patch {
   exitCode: number | null
   untested: string[]
 }
+export interface PagePreview {
+  title: string
+  accent: boolean
+}

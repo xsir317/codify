@@ -1,3 +1,4 @@
+import { draft } from './artifacts.ts'
 import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
@@ -160,6 +161,9 @@ export function holdService(store: Store, who: Interaction) {
         capturedAt: saved.data.capturedAt,
         subject: review.target.subjectDigest,
         revision: task.revisions.length,
+        patch: draft(task, actor, current(task).id, true),
+        previousPatch:
+          task.revisions.length > 1 ? draft(task, actor, task.revisions.at(-2)!.id, true) : null,
         instruction: current(task).request.instruction,
         appeal:
           task.workflow.appeals?.findLast((a) => a.revisionId === current(task).id && a.holdId === id)

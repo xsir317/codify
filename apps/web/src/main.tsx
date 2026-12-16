@@ -1,3 +1,4 @@
+import { Observations } from './patch.tsx'
 import { Alerts } from './holds.tsx'
 import type { AlertItem } from '../../../packages/shared/src/review.ts'
 import { TestQueue } from './review.tsx'
@@ -5,6 +6,7 @@ import { Settings } from './settings.tsx'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  Eye,
   Box,
   ClipboardCheck,
   Bell,
@@ -197,6 +199,19 @@ function Workspace({
         const item: TaskView = JSON.parse(event.data)
         if (signal.aborted) return
         setTask(item)
+        setTasks((rows) =>
+          rows.map((row) =>
+            row.id === item.id
+              ? {
+                  ...row,
+                  title: item.title,
+                  status: item.status,
+                  version: item.version,
+                  kind: item.kind,
+                }
+              : row,
+          ),
+        )
         setError('')
         if (terminal(item.status)) {
           source?.close()
@@ -248,6 +263,13 @@ function Workspace({
           <button className={route === 'tasks' ? 'selected' : ''} onClick={() => open('tasks')}>
             <ListChecks size={18} />
             我的任务
+          </button>
+          <button
+            className={route === 'observations' ? 'selected' : ''}
+            onClick={() => open('observations')}
+          >
+            <Eye size={18} />
+            任务观摩
           </button>
           <button onClick={() => setModal('project')}>
             <FolderGit2 size={18} />
@@ -341,7 +363,9 @@ function Workspace({
               {error}
             </div>
           )}
-          {route === 'alerts' && me.canDecide ? (
+          {route === 'observations' ? (
+            <Observations />
+          ) : route === 'alerts' && me.canDecide ? (
             <Alerts items={alerts} refresh={checkAlerts} />
           ) : route === 'evidence' && me.testEvidence ? (
             <TestQueue />

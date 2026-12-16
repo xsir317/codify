@@ -1,5 +1,5 @@
 import type { PublicReview } from './review.ts'
-import type { Patch } from './artifacts.ts'
+import type { PagePreview, Patch } from './artifacts.ts'
 import type { CreateRequest, Workflow, Access, Diagnosis, TaskEvent, TaskStatus } from './model.ts'
 import type { GitScope } from './scope.ts'
 import type { Work } from './dispatch.ts'
@@ -43,7 +43,22 @@ export interface TaskSummary {
   version: number
 }
 
+export interface Observed {
+  id: string
+  title: string
+  requester: string
+  status: TaskStatus
+  preview: PagePreview | null
+  at: string
+  checksPassed: boolean
+}
 export interface TaskView extends TaskSummary {
+  baseCommitSha: string
+  canDownload: boolean
+  canObserve: boolean
+  observing: boolean
+  preview: PagePreview | null
+  omitted: boolean
   instruction: string
   reviews: PublicReview[]
   advice: {
@@ -65,7 +80,14 @@ export interface TaskView extends TaskSummary {
   elapsedMs: number | null
   cleaned: boolean | null
   revisionId: string
-  history: { id: string; title: string; instruction: string; createdAt: string; attemptCount: number }[]
+  history: {
+    id: string
+    title: string
+    instruction: string
+    createdAt: string
+    attemptCount: number
+    patch: Patch | null
+  }[]
   revisionCount: number
   attemptCount: number
   stopping: boolean

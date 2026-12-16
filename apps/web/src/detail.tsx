@@ -2,7 +2,7 @@ import { Respond, Previous } from './revise.tsx'
 import { Reviews } from './review.tsx'
 import { terminal } from '../../../packages/shared/src/model.ts'
 import { request, message } from './ui.tsx'
-import { PatchPanel } from './patch.tsx'
+import { PatchPanel, Share } from './patch.tsx'
 import { useState } from 'react'
 import {
   ArrowLeft,
@@ -24,13 +24,15 @@ export function Timeline({ task }: { task: TaskView }) {
   const [all, setAll] = useState(false)
   const events = all
     ? task.events
-    : task.events.filter(
-        (e) =>
-          ['CREATED', 'RUNNING', 'CHECKING', 'COMPLETED', 'BLOCKED', 'FAILED'].includes(e.status) ||
-          e.source === 'human' ||
-          e.source === 'review' ||
-          e.seq === task.version,
-      )
+    : task.events
+        .filter(
+          (e) =>
+            ['CREATED', 'RUNNING', 'CHECKING', 'COMPLETED', 'BLOCKED', 'FAILED'].includes(e.status) ||
+            e.source === 'human' ||
+            e.source === 'review' ||
+            e.seq === task.version,
+        )
+        .slice(-7)
   return (
     <section className="panel timeline">
       <div className="section-title">
@@ -152,6 +154,7 @@ export function Detail({
                 {task.workspaceMode === 'readonly' ? '只读' : '隔离修改'}
               </span>
             </div>
+            {(task.canObserve || task.observing) && <Share task={task} />}
           </section>
           {task.status === 'AWAITING_SCOPE' && <ScopePanel task={task} />}
           {task.handoff?.status === 'DRAFT' && (
@@ -238,6 +241,7 @@ export function Detail({
             <section className="panel">
               <h3>当前进度</h3>
               <p>{task.events.at(-1)?.message}</p>
+              {task.omitted && <small>当前状态或权限不允许查看此版本的代码差异。</small>}
             </section>
           )}
         </div>

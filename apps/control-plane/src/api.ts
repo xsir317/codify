@@ -1,7 +1,10 @@
+import { canShare, publicPreview, unified, draft } from './artifacts.ts'
+import { confirmScope, current, note, requireCurrent } from './tasks.ts'
+import { readable } from '../../../packages/shared/src/scope.ts'
 import { reviseInput, reconsiderInput, respond } from './revisions.ts'
 import { holdService, decisionInput, viewInput, DecisionDenied } from './holds.ts'
 import { checkContract, pendingTests } from './evidence.ts'
-import { submitTask, evaluateStep, recheck } from './workflow.ts'
+import { submitTask, evaluateStep, recheck, validGate } from './workflow.ts'
 import { contextService, profileInput, metricInput } from './profile.ts'
 import { requestStop } from './stop.ts'
 import { assetService } from './assets.ts'
@@ -15,7 +18,6 @@ import { z } from 'zod'
 import type { Project } from '../../../packages/shared/src/model.ts'
 import type { Store } from './store.ts'
 import { demoRoles, diagnosisScope, allowedWork } from './roles.ts'
-import { confirmScope } from './tasks.ts'
 
 class ApiError extends Error {
   statusCode: number
@@ -121,6 +123,89 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     return entries.flatMap((t) => (t ? [taskSummary(t)] : []))
   })
   app.get('/api/tasks/:id', view)
+  app.get('/api/observations', async (req) => {
+    const role = await member(req)
+    if (
+      !role.observe ||
+      !readable(diagnosisScope(role), 'activity/page/index.html') ||
+      !readable(diagnosisScope(role), 'activity/page/style.css')
+    )
+      return []
+    const candidates = (await store.list(project.id, undefined, 200)).filter(
+      (row) => row.workflow.observation && row.actorId !== role.actorId,
+    )
+    const rows = await Promise.all(
+      candidates.map(async (row) => {
+        const t = await store.get(row.id)
+        const author = await store.getRole(role.projectId, row.actorId)
+        const grant = t?.workflow.observation
+        if (!t || !author || !grant || grant.revisionId !== current(t).id || !canShare(t, author))
+          return []
+        const preview = publicPreview(t, role)
+        return [
+          {
+            id: t.id,
+            title: taskSummary(t).title,
+            requester: author.name,
+            status: t.status,
+            at: grant.publishedAt,
+            preview,
+            checksPassed: !!preview,
+          },
+        ]
+      }),
+    )
+    return rows.flat()
+  })
+  app.post('/api/tasks/:id/observe', async (req) => {
+    const actor = await member(req)
+    const { id } = z.object({ id: z.uuid() }).parse(req.params)
+    const { visible, version } = z
+      .strictObject({ visible: z.boolean(), version: z.number().int() })
+      .parse(req.body)
+    return store.change(id, (task, p, owner) => {
+      if (task.projectId !== actor.projectId || task.actorId !== actor.actorId)
+        throw new ApiError(403, '仅发起人可以开放观摩')
+      if (task.events.length !== version) throw new Error('任务已变化')
+      if (visible) {
+        requireCurrent(task, p, owner)
+        if (!canShare(task, owner)) throw new Error('仅支持已授权的页面样本')
+        task.workflow.observation = {
+          revisionId: current(task).id,
+          publishedAt: new Date().toISOString(),
+        }
+      } else delete task.workflow.observation
+      note(task, visible ? '已开放本版页面效果与进度观摩' : '已停止页面观摩', 'human')
+      return { visible }
+    })
+  })
+  app.get('/api/tasks/:id/patch/:revisionId', async (req, reply) => {
+    const actor = await member(req)
+    const { id, revisionId } = z.object({ id: z.uuid(), revisionId: z.uuid() }).parse(req.params)
+    const content = await store.change(id, async (task, p, owner, tx) => {
+      if (
+        task.actorId !== actor.actorId ||
+        task.projectId !== actor.projectId ||
+        current(task).id !== revisionId
+      )
+        throw new ApiError(404, '补丁不可见')
+      const patch = draft(task, owner)
+      if (
+        !patch ||
+        !['READY', 'COMPLETED'].includes(task.status) ||
+        !(await validGate(store, tx, task, owner, 'CHANGE'))
+      )
+        throw new ApiError(403, '当前权限或评审条件不允许下载')
+      requireCurrent(task, p, owner)
+      const text = unified(patch.changes)
+      note(task, '已授权下载本版改动补丁', 'human')
+      return text
+    })
+    return reply
+      .header('Content-Disposition', 'attachment; filename="codify-' + revisionId + '.patch"')
+      .type('text/plain; charset=utf-8')
+      .send(content)
+  })
   app.post('/api/tasks/:id/scope', async (req) => {
     const actor = await member(req)
     const { id } = z.object({ id: z.uuid() }).parse(req.params)

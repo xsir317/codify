@@ -53,6 +53,7 @@ export type Access = {
 }
 export type ScopeChoice = 'INDEPENDENT' | 'RESOLVED'
 export interface Workflow {
+  observation?: { revisionId: string; publishedAt: string }
   appeals?: { holdId: string; revisionId: string; actorId: string; evidence: string; at: string }[]
   evidence?: {
     revisionId: string

@@ -47,3 +47,60 @@
   margin: 18px 0 8px;
   gap: 11px;
 }
+.patch-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #5146ca;
+  margin-left: auto;
+  text-decoration: none;
+}
+.patch-link:hover {
+  text-decoration: underline;
+}
+.patch-file summary {
+  cursor: pointer;
+}
+.patch-file summary:after {
+  margin-left: auto;
+  content: '展开';
+  font-size: 12px;
+}
+.patch-file[open] summary:after {
+  content: '收起';
+}
+.page-preview {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.page-preview small {
+  margin-left: auto;
+}
+.sample-page {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 26px;
+  background: linear-gradient(125deg, #f2f0ff, #f4faff);
+}
+.sample-page strong {
+  font-size: 22px;
+  color: #273751;
+}
+.sample-page span {
+  padding: 6px 12px;
+  border-radius: 5px;
+  background: white;
+  border: 1px solid #c3c8d6;
+}
+.sample-page .accent {
+  color: white;
+  background: #5046df;
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 16px;
+}
