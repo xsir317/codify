@@ -52,6 +52,7 @@ const statuses: Record<TaskStatus, string> = {
   DISPATCHED: '已派单',
   RUNNING: '执行中',
   CHECKING: '检查中',
+  PAUSED: '已暂停',
   READY: '已就绪',
   DELIVERING: '交付中',
   COMPLETED: '已完成',

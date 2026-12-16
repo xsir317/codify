@@ -1,0 +1,49 @@
+.patch-file {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+  margin: 16px 0;
+}
+.file-header,
+.checks,
+.checks strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.file-header {
+  padding: 11px 14px;
+  background: #f6f7fa;
+  color: #454e64;
+  overflow-wrap: anywhere;
+}
+.patch-file pre {
+  display: flex;
+  gap: 12px;
+  padding: 8px 13px;
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #293249;
+  overflow-wrap: anywhere;
+}
+.patch-file .old {
+  background: #fff2f0;
+}
+.patch-file .added {
+  background: #e8f9f1;
+}
+.old span {
+  color: #c84646;
+}
+.added span,
+.checks strong {
+  color: var(--success);
+}
+.checks {
+  color: var(--sub);
+  margin: 18px 0 8px;
+  gap: 11px;
+}

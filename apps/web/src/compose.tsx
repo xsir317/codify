@@ -1,5 +1,14 @@
 import { useState } from 'react'
-import { ArrowUp, GitBranch, History, LockKeyhole, ShieldCheck, Terminal } from 'lucide-react'
+import {
+  ArrowUp,
+  Palette,
+  Type,
+  GitBranch,
+  History,
+  LockKeyhole,
+  ShieldCheck,
+  Terminal,
+} from 'lucide-react'
 import { titles, type SessionInfo } from '../../../packages/shared/src/views.ts'
 import { message, request } from './ui.tsx'
 
@@ -9,6 +18,12 @@ export const examples = [
     icon: History,
     prompt: '库存页面从哪次改动开始每秒请求一次？给出依据，先不要修改。',
   },
+  {
+    kind: 'style',
+    icon: Palette,
+    prompt: '把冬日活动页的「查看库存」按钮改成紫色圆角按钮。保留原有点击行为，检查页面结构。',
+  },
+  { kind: 'copy', icon: Type, prompt: '把活动页标题从「冬日活动」改为「冬日限时特惠」，保留库存按钮。' },
 ] as const
 
 export function Compose({
@@ -51,20 +66,22 @@ export function Compose({
       </div>
       <p className="subtext">选择样本场景并补充目标。模拟 Agent 只执行所选场景的预设操作。</p>
       <div className="examples" aria-label="样本场景">
-        {examples.map((ex) => (
-          <button
-            key={ex.kind}
-            aria-pressed={kind === ex.kind}
-            onClick={() => {
-              setKind(ex.kind)
-              setText(ex.prompt)
-              setError('')
-            }}
-          >
-            <ex.icon size={16} />
-            {titles[ex.kind]}
-          </button>
-        ))}
+        {examples
+          .filter((e) => me.allowed.includes(e.kind))
+          .map((ex) => (
+            <button
+              key={ex.kind}
+              aria-pressed={kind === ex.kind}
+              onClick={() => {
+                setKind(ex.kind)
+                setText(ex.prompt)
+                setError('')
+              }}
+            >
+              <ex.icon size={16} />
+              {titles[ex.kind]}
+            </button>
+          ))}
       </div>
       <form
         onSubmit={(e) => {

@@ -1,3 +1,4 @@
+import { supports, workKinds, type Work } from '../../../packages/shared/src/dispatch.ts'
 import type { Project, Role } from '../../../packages/shared/src/model.ts'
 import { compileScope, type RepoGrant } from '../../../packages/shared/src/scope.ts'
 
@@ -40,4 +41,12 @@ export function policyVersion(project: Project, role: Role) {
 }
 export function diagnosisScope(role: Role) {
   return compileScope(role.repo, { read: ['**'], write: [] })
+}
+export function scopeFor(role: Role, work: Work) {
+  return work.kind === 'diagnose'
+    ? diagnosisScope(role)
+    : compileScope(role.repo, { read: ['**'], write: ['activity/page/**'] })
+}
+export function allowedWork(role: Role) {
+  return workKinds.filter((kind) => supports({ kind }, scopeFor(role, { kind })))
 }

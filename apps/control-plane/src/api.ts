@@ -1,3 +1,4 @@
+import { workKinds } from '../../../packages/shared/src/dispatch.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { terminal } from '../../../packages/shared/src/model.ts'
@@ -6,7 +7,7 @@ import Fastify, { type FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import type { Project } from '../../../packages/shared/src/model.ts'
 import type { Store } from './store.ts'
-import { demoRoles, diagnosisScope } from './roles.ts'
+import { demoRoles, diagnosisScope, allowedWork } from './roles.ts'
 import { createTask } from './tasks.ts'
 
 class ApiError extends Error {
@@ -19,7 +20,7 @@ class ApiError extends Error {
 
 const taskInput = z.strictObject({
   projectId: z.string(),
-  kind: z.literal('diagnose'),
+  kind: z.enum(workKinds),
   instruction: z.string().trim().min(1).max(1000),
 })
 
@@ -80,6 +81,8 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       title,
       project: { id: project.id, name: project.name },
       scope: diagnosisScope(role),
+      allowed: allowedWork(role),
+      write: role.repo.write,
       online: online(),
     }
   })

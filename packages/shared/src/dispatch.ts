@@ -1,7 +1,7 @@
 import type { KeyObject } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { digest, sign, validSignature, type Signed } from './sign.ts'
-import type { GitScope } from './scope.ts'
+import { writable, readable, type GitScope } from './scope.ts'
 
 export interface Target {
   taskId: string
@@ -13,7 +13,23 @@ export interface Target {
   baseCommitSha: string
   policyVersion: string
 }
-export type Work = { kind: 'diagnose' }
+export const workKinds = ['diagnose', 'style', 'copy'] as const
+export type Work = { kind: (typeof workKinds)[number] }
+export function filesFor(kind: Work['kind']) {
+  return {
+    diagnose: ['activity/stock.mjs'],
+    style: ['activity/page/style.css'],
+    copy: ['activity/page/index.html'],
+  }[kind]
+}
+export function supports(work: Work, scope: GitScope) {
+  if (!workKinds.includes(work.kind)) return false
+  const editable = work.kind !== 'diagnose'
+  return (
+    (scope.workspaceMode === 'write_isolated') === editable &&
+    filesFor(work.kind).every((path) => (editable ? writable(scope, path) : readable(scope, path)))
+  )
+}
 export const sandbox = {
   profileId: 'local-mock-v1',
   egressPolicyId: 'none',
@@ -26,8 +42,7 @@ export const sandbox = {
 export const validityMs = 120_000
 
 function permissions(target: Target, work: Work, scope: GitScope, at: number) {
-  if (work.kind !== 'diagnose' || Object.keys(work).length !== 1 || scope.workspaceMode !== 'readonly')
-    throw new Error('不支持的执行请求')
+  if (Object.keys(work).length !== 1 || !supports(work, scope)) throw new Error('不支持的执行请求')
   const git = { ...scope, allowCreatePr: false, targetBranch: null as string | null }
   return {
     ...target,
@@ -38,7 +53,7 @@ function permissions(target: Target, work: Work, scope: GitScope, at: number) {
     expiresAt: new Date(at + validityMs).toISOString(),
     git,
     sandbox,
-    tools: [] as string[],
+    tools: work.kind === 'diagnose' ? [] : ['sample:check'],
   }
 }
 export type PermissionManifest = Signed<ReturnType<typeof permissions>>

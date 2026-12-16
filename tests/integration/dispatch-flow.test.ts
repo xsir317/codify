@@ -44,7 +44,7 @@ test('数据库、WSS 派单、独立沙箱和回执完整串联，任务只执�
     assert.equal(saved.attempts.length, 1)
     const result = saved.attempts[0]!.result
     assert.ok(result?.ok)
-    assert.equal(result.diagnosis.commit, id === 'alice' ? fixture.regression : null)
+    assert.equal(result.diagnosis?.commit, id === 'alice' ? fixture.regression : null)
     assert.deepEqual(readdirSync('/exchange'), [])
   }
   assert.equal(readdirSync(state).filter((s) => s.endsWith('.started')).length, 2)

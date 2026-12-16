@@ -373,8 +373,14 @@ function Workspace({
               <div className="setting">
                 <ShieldCheck size={18} />
                 <div>
-                  <b>交付范围</b>
-                  <p>排障报告。该任务不修改代码，不推送分支。</p>
+                  <b>草稿写入范围</b>
+                  <p>{me.write.join('、') || '只读，不能修改项目文件'}</p>
+                  <p>
+                    {me.allowed.includes('style')
+                      ? '可查看获准页面改动及检查报告。'
+                      : '可查看排障报告。'}
+                    当前不推送分支。
+                  </p>
                 </div>
               </div>
             </>

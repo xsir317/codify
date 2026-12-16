@@ -1,3 +1,4 @@
+import type { Patch } from './artifacts.ts'
 import type { Dispatch, Work } from './dispatch.ts'
 import type { RepoGrant } from './scope.ts'
 
@@ -27,6 +28,7 @@ export type TaskStatus =
   | 'DISPATCHED'
   | 'RUNNING'
   | 'CHECKING'
+  | 'PAUSED'
   | 'READY'
   | 'DELIVERING'
   | 'COMPLETED'
@@ -47,9 +49,17 @@ export interface Diagnosis {
   line: number
   commit: string | null
 }
-export type Failure = 'cleanup' | 'sandbox' | 'invalid' | 'timeout' | 'cancelled' | 'interrupted'
+export type Failure =
+  | 'scope'
+  | 'cleanup'
+  | 'sandbox'
+  | 'invalid'
+  | 'timeout'
+  | 'cancelled'
+  | 'interrupted'
 export type RunResult = (
-  | { ok: true; diagnosis: Diagnosis; cleaned: true }
+  | { ok: true; diagnosis: Diagnosis; patch?: never; cleaned: true }
+  | { ok: true; diagnosis: null; patch: Patch; cleaned: true }
   | { ok: false; reason: Failure; cleaned: boolean }
 ) & { elapsedMs: number }
 export interface Attempt {
@@ -84,6 +94,8 @@ export interface Task {
 export const progressLabels = {
   prepared: '已准备授权工作区，宿主保留了独立基线',
   diagnosing: '正在核对库存请求的频率和可用历史',
+  editing: '正在修改已获准的页面文件',
+  testing: '正在隔离环境运行样本检查',
   checking: '工作已结束，正在核对结果和实际文件',
 }
 export type Step = keyof typeof progressLabels

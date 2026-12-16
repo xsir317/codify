@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync } from 'node:fs'
+import { accessSync, constants, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 import { diagnose } from './diagnose.ts'
 
@@ -21,5 +21,15 @@ if (
     .some((net) => net && !net.internal)
 )
   throw new Error('隔离条件不满足')
-if (work.kind !== 'diagnose') throw new Error('未登记的样本任务')
-console.log(JSON.stringify(diagnose(process.cwd())))
+if (work.kind === 'diagnose') {
+  if (canWrite('activity/page/style.css')) throw new Error('只读任务不得修改页面')
+  console.log(JSON.stringify(diagnose(process.cwd())))
+} else if (work.kind === 'style') {
+  writeFileSync(
+    'activity/page/style.css',
+    'button { color: white; background: #5046df; border: 0; border-radius: 8px; padding: 10px 16px; }\n',
+  )
+} else if (work.kind === 'copy') {
+  const file = 'activity/page/index.html'
+  writeFileSync(file, readFileSync(file, 'utf8').replace('冬日活动', '冬日限时特惠'))
+} else throw new Error('未登记的样本任务')

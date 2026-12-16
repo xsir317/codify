@@ -1,5 +1,5 @@
 import { randomUUID, type KeyObject } from 'node:crypto'
-import { makeDispatch } from '../../../packages/shared/src/dispatch.ts'
+import { makeDispatch, filesFor, supports } from '../../../packages/shared/src/dispatch.ts'
 import {
   progressLabels,
   terminal,
@@ -13,8 +13,8 @@ import {
   type Attempt,
   type RunResult,
 } from '../../../packages/shared/src/model.ts'
-import { readable } from '../../../packages/shared/src/scope.ts'
-import { assertMember, diagnosisScope, policyVersion } from './roles.ts'
+import { writable } from '../../../packages/shared/src/scope.ts'
+import { assertMember, scopeFor, policyVersion } from './roles.ts'
 
 const paths: Partial<Record<TaskStatus, TaskStatus[]>> = {
   CREATED: ['REVIEWING'],
@@ -22,7 +22,7 @@ const paths: Partial<Record<TaskStatus, TaskStatus[]>> = {
   QUEUED: ['DISPATCHED'],
   DISPATCHED: ['RUNNING'],
   RUNNING: ['CHECKING'],
-  CHECKING: ['READY'],
+  CHECKING: ['READY', 'PAUSED'],
   READY: ['DELIVERING'],
   DELIVERING: ['COMPLETED'],
 }
@@ -57,12 +57,7 @@ export function transition(
 
 export function createTask(project: Project, role: Role, request: CreateRequest): Task {
   assertMember(project, role, role.actorId)
-  if (
-    !role.canCreate ||
-    request.kind !== 'diagnose' ||
-    !readable(diagnosisScope(role), 'activity/stock.mjs')
-  )
-    throw new Error('无权发起排障')
+  if (!role.canCreate || !supports(request, scopeFor(role, request))) throw new Error('无权执行所选任务')
   const createdAt = now()
   const task: Task = {
     id: randomUUID(),
@@ -82,9 +77,9 @@ export function createTask(project: Project, role: Role, request: CreateRequest)
     attempts: [],
     events: [],
   }
-  note(task, '已提交排障任务', 'human')
+  note(task, '已提交任务', 'human')
   transition(task, 'REVIEWING', '正在核对项目权限与可读范围')
-  transition(task, 'QUEUED', '只读排障已获准，等待执行节点')
+  transition(task, 'QUEUED', '范围核对完成，等待执行节点')
   return task
 }
 
@@ -116,7 +111,7 @@ export function dispatch(task: Task, project: Project, role: Role, key: KeyObjec
       policyVersion: rev.policyVersion,
     },
     { kind: rev.request.kind },
-    diagnosisScope(role),
+    scopeFor(role, rev.request),
     Date.now(),
     key,
   )
@@ -131,7 +126,7 @@ export function dispatch(task: Task, project: Project, role: Role, key: KeyObjec
     result: null,
   }
   task.attempts.push(attempt)
-  transition(task, 'DISPATCHED', '已签发本次尝试的只读清单')
+  transition(task, 'DISPATCHED', '已签发本次尝试的授权清单')
   return attempt
 }
 
@@ -154,15 +149,24 @@ export function progress(task: Task, id: string, seq: number, step: Step) {
   if (seq <= attempt.localSeq) return
   if (seq !== attempt.localSeq + 1) throw new Error('进度序号不连续')
   attempt.localSeq = seq
-  note(task, progressLabels[step], step === 'diagnosing' ? 'agent' : 'runner')
+  note(task, progressLabels[step], ['diagnosing', 'editing'].includes(step) ? 'agent' : 'runner')
 }
 
-export function report(task: Task, id: string, result: RunResult) {
+export function report(
+  task: Task,
+  id: string,
+  result: RunResult,
+  shouldPause: () => boolean = () => false,
+) {
   const attempt = attemptFor(task, id)
   if (attempt.finishedAt) return
   if (task.status !== 'RUNNING') throw new Error('当前任务不接受产物')
   attempt.finishedAt = now()
   attempt.result = result
+  if (!result.ok && result.reason === 'scope') {
+    transition(task, 'BLOCKED', '实际改动超出授权范围，原补丁已隔离', 'runner')
+    return
+  }
   if (!result.ok) {
     transition(
       task,
@@ -172,6 +176,35 @@ export function report(task: Task, id: string, result: RunResult) {
     )
     return
   }
+  const { kind } = attempt.packet.work
+  if (kind !== 'diagnose') {
+    const patch = result.patch
+    const changes = patch?.changes
+    if (
+      !changes?.length ||
+      changes.some(
+        (c) => !writable(attempt.packet.manifest.git, c.path) || !filesFor(kind).includes(c.path),
+      )
+    ) {
+      attempt.result = { ok: false, reason: 'scope', elapsedMs: result.elapsedMs, cleaned: true }
+      transition(task, 'BLOCKED', '实际改动超出授权范围，原补丁已隔离', 'runner')
+      return
+    }
+    transition(task, 'CHECKING', '已核对真实文件与允许修改的范围', 'runner')
+    if (patch?.exitCode !== 0) {
+      transition(task, 'FAILED', '隔离检查未通过，不交付改动', 'runner')
+      return
+    }
+    if (shouldPause()) {
+      transition(task, 'PAUSED', '交付已暂停，等待技术复核', 'review')
+      return
+    }
+    transition(task, 'READY', '隔离检查通过')
+    transition(task, 'DELIVERING', '正在整理授权内差异')
+    transition(task, 'COMPLETED', '修改已完成，可查看差异，未推送分支')
+    return
+  }
+  if (!result.diagnosis) throw new Error('缺少排障依据')
   transition(task, 'CHECKING', '宿主已核对排障依据并回收工作区', 'runner')
   transition(task, 'READY', '排障报告已就绪')
   transition(task, 'DELIVERING', '正在整理获准展示的结论')

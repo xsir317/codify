@@ -1,3 +1,4 @@
+import { PatchPanel } from './patch.tsx'
 import { useState } from 'react'
 import {
   ArrowLeft,
@@ -146,7 +147,8 @@ export function Detail({
               </div>
             </section>
           )}
-          {!task.conclusion && (
+          {task.patch && <PatchPanel task={task} patch={task.patch} />}
+          {!task.conclusion && !task.patch && (
             <section className="panel">
               <h3>当前进度</h3>
               <p>{task.events.at(-1)?.message}</p>

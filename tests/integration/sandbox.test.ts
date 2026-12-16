@@ -44,7 +44,7 @@ test('非特权无网络 Docker 工作者独立取证，宿主核对两种授权
     })
     assert.equal(result.ok, true, JSON.stringify(result))
     assert.equal(result.cleaned, true)
-    assert.equal(result.diagnosis.commit, history ? fixture.regression : null)
+    assert.equal(result.diagnosis?.commit, history ? fixture.regression : null)
     assert.deepEqual(events, ['prepared', 'diagnosing', 'checking'])
     assert.deepEqual(readdirSync('/exchange'), [])
   }

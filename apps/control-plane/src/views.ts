@@ -28,7 +28,7 @@ export function projectTask(task: Task, viewer: Role): TaskView {
     conclusion = diagnosis.commit
       ? '库存页每秒请求一次。Git 历史确认了首次引入轮询的提交。'
       : '库存页每秒请求一次。当前权限范围不含完整历史，无法确认引入轮询的提交。'
-  } else if (result?.ok) conclusion = '排障完成，当前权限无法查看代码依据。'
+  } else if (evidence) conclusion = '排障完成，当前权限无法查看代码依据。'
   return {
     ...taskSummary(task),
     instruction: rev.request.instruction,
@@ -36,6 +36,13 @@ export function projectTask(task: Task, viewer: Role): TaskView {
     workspaceMode: initial.workspaceMode,
     conclusion,
     diagnosis,
+    patch:
+      task.status === 'COMPLETED' &&
+      result?.ok &&
+      result.patch &&
+      result.patch.changes.every((c) => readable(now, c.path))
+        ? result.patch
+        : null,
     events: task.events,
     elapsedMs: result?.elapsedMs ?? null,
     cleaned: result?.cleaned ?? null,

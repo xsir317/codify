@@ -15,3 +15,9 @@ export interface Change {
 export type Inspection =
   | { safe: true; changes: Change[] }
   | { safe: false; changes: []; blockedCount: number }
+
+export interface Patch {
+  changes: Change[]
+  exitCode: number | null
+  untested: string[]
+}

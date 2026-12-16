@@ -19,7 +19,23 @@ import {
 import { z } from 'zod'
 
 const duration = z.number().int().nonnegative()
-const resultSchema = z.discriminatedUnion('ok', [
+const fileContent = z
+  .strictObject({ mode: z.enum(['100644', '100755']), text: z.string().max(65536) })
+  .nullable()
+const resultSchema = z.union([
+  z.strictObject({
+    ok: z.literal(true),
+    cleaned: z.literal(true),
+    elapsedMs: duration,
+    diagnosis: z.null(),
+    patch: z.strictObject({
+      changes: z
+        .array(z.strictObject({ path: z.string(), before: fileContent, after: fileContent }))
+        .max(100),
+      exitCode: z.number().int().nullable(),
+      untested: z.array(z.string().max(100)).max(10),
+    }),
+  }),
   z.strictObject({
     ok: z.literal(true),
     cleaned: z.literal(true),
@@ -38,7 +54,7 @@ const resultSchema = z.discriminatedUnion('ok', [
     ok: z.literal(false),
     cleaned: z.boolean(),
     elapsedMs: duration,
-    reason: z.enum(['cleanup', 'sandbox', 'invalid', 'timeout', 'cancelled', 'interrupted']),
+    reason: z.enum(['scope', 'cleanup', 'sandbox', 'invalid', 'timeout', 'cancelled', 'interrupted']),
   }),
 ])
 
@@ -108,6 +124,7 @@ export function broker(store: Store, project: Project, key: KeyObject) {
         const result = resultSchema.parse(action.result)
         if (
           result.ok &&
+          result.diagnosis &&
           (result.diagnosis.commit !== null) !== (a.packet.manifest.git.historyMode === 'full')
         )
           throw new Error('历史依据不匹配')
