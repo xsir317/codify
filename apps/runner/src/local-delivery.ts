@@ -6,18 +6,19 @@ import {
   checkJob,
   localPrRef,
   verifyApproval,
+  type DeliverySpec,
   type DeliveryJob,
   type DeliveryStep,
   type Finding,
 } from '../../../packages/shared/src/delivery.ts'
-import { workspaceScope } from '../../../packages/shared/src/dispatch.ts'
+import { workspaceScope, featureBranch } from '../../../packages/shared/src/dispatch.ts'
 import { compileScope } from '../../../packages/shared/src/scope.ts'
 import { digest } from '../../../packages/shared/src/sign.ts'
-import { git, textGit } from './git.ts'
+import { git, textGit, requireCommit } from './git.ts'
 import { readBaseline, validateScope } from './prepare.ts'
 import { readPlain } from './files.ts'
 import { inspectChanges } from './changes.ts'
-import { beginOnce } from './ledger.ts'
+import { beginOnce, attemptKey } from './ledger.ts'
 import type { Runner } from './run.ts'
 import type { Link } from './channel.ts'
 
@@ -92,36 +93,7 @@ export function prepareLocal(runner: Runner, input: DeliveryJob) {
   try {
     const commit = rebuild(runner, dir, job)
     const remote = initializeRemote(runner)
-    const ref = 'refs/heads/' + spec.git.targetBranch
-    const prs = join(runner.state, 'prs')
-    const receipt = join(prs, spec.deliveryId + '.json')
-    const record = {
-      id: localPrRef(spec.deliveryId),
-      projectId: runner.projectId,
-      branch: spec.git.targetBranch,
-      commit,
-      base: spec.baseBranch,
-      baseCommit: spec.target.baseCommitSha,
-      title: spec.title,
-      body: spec.body,
-      specDigest: digest(spec),
-    }
-    function inspect(step: DeliveryStep): Finding {
-      try {
-        const head = textGit(remote, 'rev-parse', 'refs/heads/main')
-        const entry = textGit(remote, 'for-each-ref', '--format=%(objectname) %(refname)', ref)
-        const matches = entry === commit + ' ' + ref
-        if (step === 'PR' && existsSync(receipt)) {
-          return isDeepStrictEqual(JSON.parse(readPlain(receipt)), record) ? 'CONFIRMED' : 'CONFLICT'
-        }
-        if (step === 'PUSH' && matches) return 'CONFIRMED'
-        if (head !== spec.target.baseCommitSha) return 'CONFLICT'
-        if (step === 'PUSH') return !entry && !existsSync(receipt) ? 'ABSENT' : 'CONFLICT'
-        return matches ? 'ABSENT' : 'CONFLICT'
-      } catch {
-        return 'UNKNOWN'
-      }
-    }
+    const { ref, prs, receipt, record, inspect } = localFacts(runner, spec, commit)
     function apply(step: DeliveryStep, token: unknown, link: Pick<Link, 'online' | 'publicKey'>) {
       const verify = () => verifyApproval(token, job, step, commit, Date.now(), link.publicKey)
       const command = verify()
@@ -156,4 +128,49 @@ export function prepareLocal(runner: Runner, input: DeliveryJob) {
     close()
     throw e
   }
+}
+export function localFacts(runner: Runner, spec: DeliverySpec, commit: string) {
+  if (
+    spec.target.projectId !== runner.projectId ||
+    spec.target.baseCommitSha !== runner.fixture.head ||
+    spec.git.targetBranch !== featureBranch(spec.target)
+  )
+    throw new Error('核对目标不符')
+  attemptKey(spec.deliveryId)
+  attemptKey(spec.target.taskId)
+  attemptKey(spec.target.revisionId)
+  requireCommit(commit)
+  const remote = sampleRemote(runner)
+  const ref = 'refs/heads/' + spec.git.targetBranch
+  const prs = join(runner.state, 'prs')
+  const receipt = join(prs, spec.deliveryId + '.json')
+  const record = {
+    id: localPrRef(spec.deliveryId),
+    projectId: runner.projectId,
+    branch: spec.git.targetBranch,
+    commit,
+    base: spec.baseBranch,
+    baseCommit: spec.target.baseCommitSha,
+    title: spec.title,
+    body: spec.body,
+    specDigest: digest(spec),
+  }
+  function inspect(step: DeliveryStep): Finding {
+    try {
+      const head = textGit(remote, 'rev-parse', 'refs/heads/main')
+      const entry = textGit(remote, 'for-each-ref', '--format=%(objectname) %(refname)', ref)
+      const matches = entry === commit + ' ' + ref
+      if (step === 'PR' && existsSync(receipt)) {
+        return isDeepStrictEqual(JSON.parse(readPlain(receipt)), record) ? 'CONFIRMED' : 'CONFLICT'
+      }
+      if (step === 'PUSH' && matches) return 'CONFIRMED'
+      if (head !== spec.target.baseCommitSha) return 'CONFLICT'
+      if (step === 'PUSH') return !entry && !existsSync(receipt) ? 'ABSENT' : 'CONFLICT'
+      return matches ? 'ABSENT' : 'CONFLICT'
+    } catch {
+      return 'UNKNOWN'
+    }
+  }
+
+  return { ref, prs, receipt, record, inspect }
 }

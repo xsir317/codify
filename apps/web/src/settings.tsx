@@ -179,7 +179,7 @@ function Training({ me }: Props) {
   }
   return (
     <section className="panel">
-      <h2>页面开发权限</h2>
+      <h2>页面开发与本地 PR 权限</h2>
       <p className="subtext">可在活动页目录中修改 HTML 和样式。收回权限后，尚未完成的操作会重新核验。</p>
       {rows.map((row) => (
         <div className="owner-row" key={row.actorId}>

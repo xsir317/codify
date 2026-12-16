@@ -1,14 +1,15 @@
+import { deliveryService } from './deliveries.ts'
 import { evaluateStep, refreshPlan } from './workflow.ts'
 import { requestStop, ackStop } from './stop.ts'
 import { assetService } from './assets.ts'
 import type { KeyObject } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import type { Target } from '../../../packages/shared/src/dispatch.ts'
-import { progressLabels, terminal, type Project, type Task } from '../../../packages/shared/src/model.ts'
+import { progressLabels, terminal, type Project } from '../../../packages/shared/src/model.ts'
 import type { NodeAction, Reply } from '../../../packages/shared/src/protocol.ts'
 import type { Store } from './store.ts'
 import {
   ackStart,
+  targetFor,
   attemptFor,
   current,
   dispatch,
@@ -72,27 +73,14 @@ const resultSchema = z.union([
   }),
 ])
 
-function targetFor(task: Task): Target {
-  const rev = current(task)
-  return {
-    taskId: task.id,
-    revisionId: rev.id,
-    attemptId: latest(task)!.id,
-    actorId: task.actorId,
-    projectId: task.projectId,
-    runnerId: 'local',
-    baseCommitSha: rev.baseCommitSha,
-    policyVersion: rev.policyVersion,
-  }
-}
-
 export function broker(store: Store, project: Project, key: KeyObject) {
+  const deliveries = deliveryService(store, project.id, key)
   const assets = assetService(store, project.id)
   async function next(): Promise<Reply> {
     const job = await assets.next()
     if (job) return { type: 'import', job }
     const [item] = await store.list(project.id, ['QUEUED', 'DISPATCHED', 'RUNNING'], 1)
-    if (!item) return { type: 'idle' }
+    if (!item) return deliveries.next()
     return store.change<Reply>(item.id, async (task, p, r, tx) => {
       if (terminal(task.status)) return { type: 'idle' }
       if (task.status === 'RUNNING') return { type: 'reconcile', target: targetFor(task) }
@@ -115,6 +103,12 @@ export function broker(store: Store, project: Project, key: KeyObject) {
       return { type: 'ok' }
     }
     if (action.type === 'next') return next()
+    if (
+      action.type === 'delivery:authorize' ||
+      action.type === 'delivery:blocked' ||
+      action.type === 'delivery:receipt'
+    )
+      return deliveries.handle(action)
     const { target } = action
     return store.change<Reply>(target.taskId, async (task, p, r, tx) => {
       const a = attemptFor(task, target.attemptId)

@@ -1,3 +1,4 @@
+import type { DeliveryView } from './delivery.ts'
 import { terminal } from './model.ts'
 import type { PublicReview } from './review.ts'
 import type { PagePreview, Patch } from './artifacts.ts'
@@ -26,6 +27,7 @@ export interface SessionInfo extends Member {
   scope: GitScope
   allowed: Work['kind'][]
   write: string[]
+  createPr: boolean
   roleVersion: number
   manage: boolean
   testEvidence: boolean
@@ -62,6 +64,9 @@ export interface HandoffItem extends Handoff {
 export interface TaskView extends TaskSummary {
   baseCommitSha: string
   canDownload: boolean
+  canDeliver: boolean
+  deliveryPlan?: Pick<DeliveryView, 'title' | 'body' | 'branch' | 'base'>
+  delivery?: DeliveryView
   canObserve: boolean
   observing: boolean
   preview: PagePreview | null

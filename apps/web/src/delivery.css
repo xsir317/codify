@@ -1,0 +1,30 @@
+.delivery h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.delivery-summary {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0;
+}
+.delivery-summary > div {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.delivery-summary span {
+  font-size: 13px;
+  color: var(--sub);
+}
+.delivery-summary code {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.delivery .actions small {
+  margin-right: auto;
+}
+.delivery .modal-inner {
+  overflow-wrap: anywhere;
+}

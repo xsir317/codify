@@ -468,7 +468,9 @@ function Workspace({
                     {me.allowed.includes('style')
                       ? '可查看获准页面改动及检查报告。'
                       : '可查看排障报告。'}
-                    当前不推送分支。
+                    {me.createPr
+                      ? '可对获准的新任务申请创建本地特性分支和模拟 PR。'
+                      : '无权申请创建 PR。'}
                   </p>
                 </div>
               </div>

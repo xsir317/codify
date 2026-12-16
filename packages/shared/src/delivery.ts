@@ -188,3 +188,22 @@ export function verifyApproval(
     throw new Error('交付指令失效或目标不符')
   return token as Approval
 }
+export interface DeliveryRecord {
+  spec: DeliverySpec
+  phase: 'PENDING' | 'ISSUED' | 'RETRY' | 'UNKNOWN' | 'STOPPED' | 'DONE'
+  command?: { commandId: string; step: DeliveryStep; commit: string }
+  receipts: { commandId: string; step: DeliveryStep; commit: string; finding: Finding; at: string }[]
+  cancelRequested?: boolean
+  pushed?: string
+  pr?: string
+}
+export interface DeliveryView {
+  id: string
+  phase: DeliveryRecord['phase']
+  branch: string
+  base: string
+  title: string
+  body: string
+  commit?: string
+  pr?: string
+}

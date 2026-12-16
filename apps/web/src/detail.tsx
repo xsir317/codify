@@ -1,3 +1,4 @@
+import { DeliveryPanel } from './delivery.tsx'
 import { Proposal } from './handoffs.tsx'
 import { Respond, Previous } from './revise.tsx'
 import { Reviews } from './review.tsx'
@@ -235,6 +236,7 @@ export function Detail({
             </section>
           )}
           {task.patch && <PatchPanel task={task} patch={task.patch} />}
+          {(task.delivery || task.deliveryPlan) && <DeliveryPanel task={task} />}
           {!task.conclusion && !task.patch && task.status !== 'ESCALATED' && (
             <section className="panel">
               <h3>当前进度</h3>

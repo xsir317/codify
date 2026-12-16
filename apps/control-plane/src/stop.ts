@@ -3,6 +3,16 @@ import { latest, note, transition } from './tasks.ts'
 
 export function requestStop(task: Task, reason: 'cancelled' | 'revoked', now = Date.now()) {
   if (terminal(task.status)) return
+  const delivery = task.workflow.delivery
+  if (task.status === 'DELIVERING' && delivery) {
+    if (delivery.command) {
+      delivery.cancelRequested = true
+      delivery.phase = 'ISSUED'
+      note(task, '已停止后续交付，等待核对已签发步骤的实际结果', 'human')
+      return
+    }
+    delivery.phase = 'STOPPED'
+  }
   const attempt = latest(task)
   if (task.status === 'RUNNING' && attempt) {
     if (attempt.stop) return

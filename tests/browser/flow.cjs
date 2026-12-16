@@ -36,6 +36,31 @@ async function run() {
       await button('发起任务').click()
       await page.waitForURL('**/#task/*')
     }
+    if (process.argv.includes('delivery')) {
+      await switchTo('林夏')
+      await start('修改活动文案')
+      await visible('改动差异')
+      const id = page.url().split('/').at(-1)
+      await button('创建本地 PR').click()
+      const modal = page.getByRole('dialog')
+      assert.match(await modal.innerText(), new RegExp('codify/' + id + '/'))
+      await shot('delivery-confirm')
+      await button('确认创建').click()
+      await visible('已创建模拟 PR')
+      await page.reload()
+      await visible('已创建模拟 PR')
+      const result = await page.locator('main').innerText()
+      assert.match(result, /local-pr\//)
+      assert.match(result, /未合并、未发布/)
+      assert.equal(await button('创建本地 PR').count(), 0)
+      await shot('delivery-result')
+      await page.setViewportSize({ width: 390, height: 844 })
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      await shot('delivery-small')
+      assert.deepEqual(failures, [])
+      console.log('浏览器逐版确认、实际分支与模拟 PR、刷新和手机布局通过')
+      return
+    }
     if (process.argv.includes('handoffs')) {
       await switchTo('Carol')
       await start('修改计价规则')

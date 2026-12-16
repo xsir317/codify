@@ -1,3 +1,4 @@
+import { deliver } from './deliver.ts'
 import { existsSync, renameSync, writeFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import type { NodeAction } from '../../../packages/shared/src/protocol.ts'
@@ -30,6 +31,8 @@ export async function runNext(runner: Runner, link: Link) {
     return true
   }
   const request = await link.send({ type: 'next' })
+  if (request.type === 'delivery' || request.type === 'delivery:probe')
+    return deliver(runner, link, request)
   if (request.type === 'reconcile') {
     // We have no running worker and no receipt. The previous process never
     // reached a durable finish. Never re-launch this attempt.

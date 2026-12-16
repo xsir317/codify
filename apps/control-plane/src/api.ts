@@ -1,3 +1,4 @@
+import { requestDelivery, DeliveryDenied } from './deliveries.ts'
 import { handoffList, handleHandoff, HandoffDenied } from './handoffs.ts'
 import { draftInput, handoffInput } from './handoff-state.ts'
 import { canShare, publicPreview, unified, draft } from './artifacts.ts'
@@ -51,6 +52,8 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     return role
   }
   app.setErrorHandler((error, req, reply) => {
+    if (error instanceof DeliveryDenied)
+      return reply.code(403).send({ message: '只有有权的发起人可以交付' })
     if (error instanceof HandoffDenied)
       return reply.code(403).send({ message: '当前身份无法处理此交接' })
     if (error instanceof DecisionDenied) return reply.code(403).send({ message: '无权裁决本次预警' })
@@ -98,6 +101,7 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       scope: diagnosisScope(role),
       allowed: allowedWork(role),
       write: role.repo.write,
+      createPr: !!role.createPr,
       manage: !!role.manage,
       testEvidence: !!role.testEvidence,
       canDecide: !!role.decide?.length,
@@ -290,6 +294,16 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     const result = await (await holds(req)).decide(id, decisionInput.parse(req.body))
     if (result.stale) return reply.code(409).send({ message: '资料已变化，请查看更新后的预警' })
     return result
+  })
+  app.post('/api/tasks/:id/deliveries', async (req, reply) => {
+    const role = await member(req)
+    const { id } = z.object({ id: z.uuid() }).parse(req.params)
+    const { version, revisionId } = z
+      .strictObject({ version: z.number().int(), revisionId: z.uuid() })
+      .parse(req.body)
+    const result = await requestDelivery(store, role, id, version, revisionId)
+    if (!result) return reply.code(409).send({ message: '交付依据已变化，请查看最新核验结果后再确认' })
+    return reply.code(202).send({ deliveryId: result })
   })
   app.post('/api/tasks/:id/cancel', async (req) => {
     const actor = await member(req)

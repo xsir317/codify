@@ -1,3 +1,4 @@
+import type { DeliveryRecord } from './delivery.ts'
 import type { Hold, Review } from './review.ts'
 import type { Patch } from './artifacts.ts'
 import type { Dispatch, Work } from './dispatch.ts'
@@ -65,6 +66,7 @@ export interface Handoff {
   reference?: string
 }
 export interface Workflow {
+  delivery?: DeliveryRecord
   origin?: { taskId: string; handoffId: string }
   observation?: { revisionId: string; publishedAt: string }
   appeals?: { holdId: string; revisionId: string; actorId: string; evidence: string; at: string }[]

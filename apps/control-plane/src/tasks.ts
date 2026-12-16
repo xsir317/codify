@@ -1,7 +1,7 @@
 import { createDraft } from './handoff-state.ts'
 import { allowedByReview } from './authority.ts'
 import { randomUUID, type KeyObject } from 'node:crypto'
-import { makeDispatch, filesFor, supports } from '../../../packages/shared/src/dispatch.ts'
+import { makeDispatch, filesFor, supports, type Target } from '../../../packages/shared/src/dispatch.ts'
 import {
   progressLabels,
   terminal,
@@ -31,7 +31,7 @@ const paths: Partial<Record<TaskStatus, TaskStatus[]>> = {
   DISPATCHED: ['RUNNING', 'QUEUED'],
   RUNNING: ['CHECKING'],
   CHECKING: ['READY', 'PAUSED', 'WAITING_EVIDENCE'],
-  READY: ['DELIVERING'],
+  READY: ['DELIVERING', 'CHECKING'],
   DELIVERING: ['COMPLETED'],
 }
 const now = () => new Date().toISOString()
@@ -308,4 +308,17 @@ export function report(task: Task, id: string, result: RunResult) {
   transition(task, 'READY', '排障报告已就绪')
   transition(task, 'DELIVERING', '正在整理获准展示的结论')
   transition(task, 'COMPLETED', '排障完成，项目文件未修改')
+}
+export function targetFor(task: Task): Target {
+  const rev = current(task)
+  return {
+    taskId: task.id,
+    revisionId: rev.id,
+    attemptId: latest(task)!.id,
+    actorId: task.actorId,
+    projectId: task.projectId,
+    runnerId: 'local',
+    baseCommitSha: rev.baseCommitSha,
+    policyVersion: rev.policyVersion,
+  }
 }

@@ -1,3 +1,6 @@
+import { prText } from '../../../packages/shared/src/delivery.ts'
+import { digest } from '../../../packages/shared/src/sign.ts'
+import { targetFor } from './tasks.ts'
 import { senderView } from './handoff-state.ts'
 import { draft, downloadable, preview, canShare } from './artifacts.ts'
 import { titles, type TaskSummary, type TaskView } from '../../../packages/shared/src/views.ts'
@@ -18,6 +21,23 @@ export function projectTask(task: Task, viewer: Role): TaskView {
   const attempt = latest(task)
   const result = attempt?.result
   const visiblePatch = draft(task, viewer)
+  const delivery = task.workflow.delivery
+  const canDownload = downloadable(task, viewer)
+  const branch = attempt?.packet.manifest.git.targetBranch
+  const deliveryPlan =
+    task.status === 'READY' &&
+    visiblePatch &&
+    viewer.createPr &&
+    attempt?.packet.manifest.git.allowCreatePr &&
+    branch &&
+    !delivery &&
+    rev.policyVersion.endsWith('.' + viewer.version)
+      ? {
+          branch,
+          base: 'main',
+          ...prText(attempt.packet.work, targetFor(task), digest(visiblePatch.changes)),
+        }
+      : undefined
   const now = diagnosisScope(viewer)
   const initial = attempt?.packet.manifest.git ?? now
   const full = now.historyMode === 'full' && initial.historyMode === 'full'
@@ -71,7 +91,21 @@ export function projectTask(task: Task, viewer: Role): TaskView {
     diagnosis,
     patch: visiblePatch,
     preview: visiblePatch ? preview(visiblePatch.changes) : null,
-    canDownload: downloadable(task, viewer),
+    canDownload,
+    canDeliver: !!deliveryPlan,
+    deliveryPlan,
+    delivery: delivery
+      ? {
+          id: delivery.spec.deliveryId,
+          phase: delivery.phase,
+          branch: delivery.spec.git.targetBranch!,
+          base: delivery.spec.baseBranch,
+          title: delivery.spec.title,
+          body: delivery.spec.body,
+          commit: delivery.pushed,
+          pr: delivery.pr,
+        }
+      : undefined,
     canObserve: canShare(task, viewer),
     observing: task.workflow.observation?.revisionId === rev.id,
     omitted: !!result?.ok && !!result.patch && !visiblePatch,
@@ -79,7 +113,9 @@ export function projectTask(task: Task, viewer: Role): TaskView {
     events: task.events,
     elapsedMs: result?.elapsedMs ?? null,
     cleaned: result?.cleaned ?? null,
-    stopping: !!attempt?.stop && !attempt.finishedAt,
+    stopping:
+      (!!attempt?.stop && !attempt.finishedAt) ||
+      (!!delivery?.cancelRequested && task.status === 'DELIVERING'),
     revisionId: rev.id,
     history: task.revisions.slice(0, -1).map((r) => ({
       id: r.id,
