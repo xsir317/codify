@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { safePath } from '../../../packages/shared/src/scope.ts'
-import type { ProjectFile } from './prepare.ts'
+import type { ProjectFile } from '../../../packages/shared/src/artifacts.ts'
 
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 export function readPlain(file: string, maxBytes = 65536) {

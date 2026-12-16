@@ -4,11 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { compileScope, readable, safePath, type GitScope } from '../../../packages/shared/src/scope.ts'
 import { git, requireCommit, textGit } from './git.ts'
 
-export interface ProjectFile {
-  path: string
-  mode: '100644' | '100755'
-  text: string
-}
+import type { ProjectFile } from '../../../packages/shared/src/artifacts.ts'
 
 export function validateScope(scope: GitScope) {
   const {
