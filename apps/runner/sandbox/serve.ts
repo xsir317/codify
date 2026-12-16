@@ -36,7 +36,7 @@ async function execute(dir: string, entry: 'worker' | 'check', work: unknown, un
       },
     )
     const monitor = setInterval(() => {
-      if (!existsSync(request)) child.kill('SIGKILL')
+      if (!existsSync(request) || existsSync(join(dir, 'stop'))) child.kill('SIGKILL')
     }, 50)
   })
 }
@@ -47,10 +47,14 @@ async function run(dir: string) {
   const output = join(cache, 'result.json')
   if (!existsSync(request) || existsSync(output)) return
   const { work, until } = JSON.parse(readFileSync(request, 'utf8'))
+  if (existsSync(join(dir, 'stop'))) {
+    writeFileSync(output, 'null', { flag: 'wx' })
+    return
+  }
   const agent = await execute(dir, 'worker', work, until)
   if (!existsSync(request)) return
   let result = 'null'
-  if (agent.exitCode === 0) {
+  if (agent.exitCode === 0 && !existsSync(join(dir, 'stop'))) {
     if (work.kind === 'diagnose') result = agent.stdout
     else {
       writeFileSync(join(cache, 'checking'), '1', { flag: 'wx' })

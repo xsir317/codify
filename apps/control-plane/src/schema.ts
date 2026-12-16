@@ -65,3 +65,10 @@ export const assetRules = pgTable('asset_rules', {
   version: integer().notNull(),
   rules: jsonb().$type<Ownership[]>().notNull(),
 })
+export const roleChanges = pgTable('role_changes', {
+  projectId: text('project_id').notNull(),
+  actorId: text('actor_id').notNull(),
+  version: integer().notNull(),
+  changedBy: text('changed_by').notNull(),
+  pageDev: boolean('page_dev').notNull(),
+})

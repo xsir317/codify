@@ -19,6 +19,8 @@ export interface SandboxJob {
   until: number
   progress: (step: Step) => Promise<void>
   signal?: AbortSignal
+  online?: () => boolean
+  limit?: () => number
 }
 
 export async function runSandbox(job: SandboxJob): Promise<RunResult> {
@@ -37,7 +39,7 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
       failure = 'cancelled'
       throw new Error('已取消')
     }
-    if (!Number.isFinite(until) || Date.now() >= until) {
+    if (!Number.isFinite(until) || Date.now() >= Math.min(until, job.limit?.() ?? Infinity)) {
       failure = 'timeout'
       throw new Error('执行期限已到')
     }
@@ -65,6 +67,10 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
     check()
     await job.progress(work.kind === 'diagnose' ? 'diagnosing' : 'editing')
     check()
+    if (job.online && !job.online()) {
+      failure = 'interrupted'
+      throw new Error('离线不启动新工作')
+    }
     // No actor, manifest, repository address, host path or secret is sent.
     writeFileSync(join(dir, 'job.json'), JSON.stringify({ work, until }), { flag: 'wx' })
     chmodSync(dir, 0o755)
@@ -109,6 +115,12 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
   } finally {
     if (created) {
       try {
+        if (existsSync(join(dir, 'job.json')) && !existsSync(output)) {
+          writeFileSync(join(dir, 'stop'), 'stop')
+          const grace = Date.now() + 1500
+          while (!existsSync(output) && Date.now() < grace) await delay(20)
+          if (!existsSync(output)) throw new Error('停止未确认')
+        }
         chmodSync(dir, 0o700)
         rmSync(dir, { force: true, recursive: true })
       } catch {

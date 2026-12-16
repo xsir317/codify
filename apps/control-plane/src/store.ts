@@ -5,7 +5,7 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
 import type { Project, Role, Task, TaskStatus } from '../../../packages/shared/src/model.ts'
 import { demoRoles } from './roles.ts'
-import { attempts, events, projects, revisions, roles, tasks } from './schema.ts'
+import { roleChanges, attempts, events, projects, revisions, roles, tasks } from './schema.ts'
 
 export type Store = ReturnType<typeof connect>
 export function connect(url: string) {
@@ -139,8 +139,30 @@ export function connect(url: string) {
       .orderBy(statuses ? asc(tasks.createdAt) : desc(tasks.createdAt))
       .limit(limit)
   }
+  async function setTraining(projectId: string, manager: string, actorId: string, enabled: boolean) {
+    if (!['bob', 'lin'].includes(actorId)) throw new Error('无对应样本授权')
+    return db.transaction(async (tx) => {
+      const admin = await getRole(projectId, manager, tx)
+      if (!admin?.manage || !admin.active) throw new Error('需要项目管理权')
+      const match = and(eq(roles.projectId, projectId), eq(roles.actorId, actorId))
+      const [row] = await tx.select().from(roles).where(match).for('update')
+      if (!row || !row.data.active) throw new Error('无对应成员')
+      const role = row.data
+      const page = 'activity/page/**'
+      if (enabled === role.repo.write.includes(page)) return role
+      role.repo.write = enabled ? [...role.repo.write, page] : role.repo.write.filter((g) => g !== page)
+      if (actorId === 'bob') role.title = enabled ? '新人 · 页面开发' : '新人 · 只读'
+      role.version++
+      await tx.update(roles).set({ data: role }).where(match)
+      await tx
+        .insert(roleChanges)
+        .values({ projectId, actorId, version: role.version, changedBy: manager, pageDev: enabled })
+      return role
+    })
+  }
   return {
     init,
+    setTraining,
     db,
     getRole,
     getProject,

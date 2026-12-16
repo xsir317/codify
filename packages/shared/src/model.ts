@@ -72,6 +72,8 @@ export interface Attempt {
   finishedAt: string | null
   localSeq: number
   result: RunResult | null
+  leaseUntil?: number
+  stop?: { reason: 'cancelled' | 'revoked'; askedAt: number; latencyMs: number | null }
 }
 export interface TaskEvent {
   seq: number

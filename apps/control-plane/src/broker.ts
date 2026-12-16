@@ -1,3 +1,4 @@
+import { requestStop, ackStop } from './stop.ts'
 import { assetService } from './assets.ts'
 import type { KeyObject } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -82,6 +83,7 @@ export function broker(store: Store, project: Project, key: KeyObject) {
     if (!item) return { type: 'idle' }
     return store.change<Reply>(item.id, (task, p, r) => {
       if (terminal(task.status)) return { type: 'idle' }
+      if (task.status === 'RUNNING') return { type: 'reconcile', target: targetFor(task) }
       try {
         requireCurrent(task, p, r)
       } catch {
@@ -105,14 +107,44 @@ export function broker(store: Store, project: Project, key: KeyObject) {
       const a = attemptFor(task, target.attemptId)
       if (p.id !== project.id || !isDeepStrictEqual(target, targetFor(task)))
         throw new Error('无效的派单目标')
-      if (action.type === 'result' && a.finishedAt) return { type: 'ok' }
+      const receipt = action.type === 'result' || action.type === 'reconcile'
+      if (receipt && a.finishedAt) return { type: 'ok' }
       if (terminal(task.status)) return { type: 'stop' }
-      requireCurrent(task, p, r)
-      const until = Date.parse(a.packet.manifest.expiresAt)
-      if (action.type === 'decline' || Date.now() >= until) {
-        a.finishedAt = new Date().toISOString()
-        transition(task, 'FAILED', '执行许可失效或节点拒绝接单', 'runner')
+      const now = Date.now()
+      try {
+        requireCurrent(task, p, r)
+      } catch {
+        requestStop(task, 'revoked', now)
+      }
+      if (terminal(task.status)) return { type: 'stop' }
+      if (a.stop) {
+        if (receipt || action.type === 'orphan') ackStop(task, a, receipt ? action.result.cleaned : true)
         return { type: 'stop' }
+      }
+      const until = Math.min(
+        Date.parse(a.packet.manifest.expiresAt),
+        a.acceptedAt ? Date.parse(a.acceptedAt) + 30000 : Infinity,
+      )
+      if (
+        action.type === 'decline' ||
+        action.type === 'orphan' ||
+        now >= Math.min(until, a.leaseUntil ?? Infinity)
+      ) {
+        if (task.status === 'RUNNING' && !receipt && action.type !== 'orphan') return { type: 'stop' }
+        a.finishedAt = new Date(now).toISOString()
+        a.result = {
+          ok: false,
+          reason: action.type === 'orphan' ? 'interrupted' : 'timeout',
+          cleaned: receipt ? action.result.cleaned : true,
+          elapsedMs: receipt ? action.result.elapsedMs : 0,
+        }
+        transition(task, 'FAILED', '执行许可失效、执行中断或节点拒绝接单，未复用旧结果', 'runner')
+        return { type: 'stop' }
+      }
+      if (action.type === 'heartbeat') {
+        if (task.status !== 'RUNNING') return { type: 'stop' }
+        a.leaseUntil = Math.min(until, now + 5000)
+        return { type: 'lease', until: a.leaseUntil }
       }
       if (action.type === 'accept') {
         if (task.status !== 'DISPATCHED') return { type: 'stop' }
@@ -120,7 +152,8 @@ export function broker(store: Store, project: Project, key: KeyObject) {
           a.acceptedAt = new Date().toISOString()
           note(task, '执行节点已核对授权签名并接单', 'runner')
         }
-        return { type: 'start', until: Math.min(until, Date.now() + 30_000) }
+        a.leaseUntil ??= Math.min(until, now + 5000)
+        return { type: 'start', until: a.leaseUntil }
       }
       if (!a.acceptedAt) throw new Error('节点尚未接单')
       if (action.type === 'started') ackStart(task, a.id)
@@ -128,7 +161,11 @@ export function broker(store: Store, project: Project, key: KeyObject) {
         if (!Number.isSafeInteger(action.seq) || !Object.hasOwn(progressLabels, action.step))
           throw new Error('未知进度')
         progress(task, a.id, action.seq, action.step)
-      } else if (action.type === 'result') {
+      } else if (receipt) {
+        if (action.type === 'reconcile') {
+          if (!Array.isArray(action.steps) || action.steps.length > 32) throw new Error('进度补传无效')
+          action.steps.forEach((step, i) => progress(task, a.id, i + 1, step))
+        }
         const result = resultSchema.parse(action.result)
         if (
           result.ok &&
