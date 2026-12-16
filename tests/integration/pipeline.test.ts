@@ -62,6 +62,27 @@ test('Fastify 只从演示会话取身份，节点接单、获准启动和回报
   assert.match(stream.body, /event: task/)
   assert.doesNotMatch(stream.body, /signature|node.token/)
   assert.equal((await send('/api/tasks')).json()[0].id, taskId)
+  const next = await send('/api/tasks', body)
+  const cancel = await send('/api/tasks/' + next.json().id + '/cancel', {})
+  assert.equal(cancel.statusCode, 200)
+  assert.equal(cancel.json().status, 'CANCELLED')
+  const access = '/api/admin/projects/' + project.id + '/training'
+  assert.equal((await send(access, { actorId: 'bob', enabled: true })).statusCode, 403)
+  const admin = await api.inject({ method: 'POST', url: '/api/session', payload: { actorId: 'alice' } })
+  const adminCookie = String(admin.headers['set-cookie']).split(';')[0]!
+  assert.equal(
+    (
+      await api.inject({
+        method: 'POST',
+        url: access,
+        headers: { cookie: adminCookie },
+        payload: { actorId: 'bob', enabled: true },
+      })
+    ).statusCode,
+    200,
+  )
+  assert.ok((await send('/api/me')).json().allowed.includes('style'))
+  assert.equal((await store.get(taskId))?.attempts[0]?.packet.manifest.git.workspaceMode, 'readonly')
   const task = await store.get(taskId)
   assert.equal(task?.attempts.length, 1)
   assert.equal(task?.status, 'COMPLETED')

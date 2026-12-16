@@ -165,7 +165,7 @@ function Workspace({
     const health = async () => {
       try {
         const profile = await request<SessionInfo>('me', undefined, signal)
-        if (profile.actorId !== me.actorId) location.reload()
+        if (profile.actorId !== me.actorId || profile.roleVersion !== me.roleVersion) location.reload()
         setOnline(profile.online)
       } catch {
         setOnline(false)

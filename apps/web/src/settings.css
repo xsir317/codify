@@ -40,3 +40,6 @@ select {
     min-width: 0;
   }
 }
+.owner-row b.user-name {
+  margin-left: 0;
+}

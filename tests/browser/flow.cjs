@@ -25,6 +25,15 @@ async function run() {
     const shot = (name) => page.screenshot({ path: join(output, name + '.png'), fullPage: true })
     const visible = async (text) => page.getByText(text, { exact: true }).first().waitFor()
     await page.goto('/')
+    if (process.argv.includes('stop')) {
+      await button('发起任务').click()
+      await button('取消任务').click()
+      await visible('已取消')
+      await shot('cancelled')
+      assert.deepEqual(failures, [])
+      console.log('主动取消通过')
+      return
+    }
     if (process.argv.includes('assets')) {
       await button('项目设置').click()
       await button('导入目录').click()

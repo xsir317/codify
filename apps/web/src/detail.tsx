@@ -1,3 +1,5 @@
+import { terminal } from '../../../packages/shared/src/model.ts'
+import { request, message } from './ui.tsx'
 import { PatchPanel } from './patch.tsx'
 import { useState } from 'react'
 import {
@@ -63,6 +65,14 @@ export function Detail({
   back: () => void
   children?: React.ReactNode
 }) {
+  const [cancelError, setCancelError] = useState('')
+  async function cancel() {
+    try {
+      await request('tasks/' + task.id + '/cancel', {})
+    } catch (e) {
+      setCancelError(message(e))
+    }
+  }
   const result = task.diagnosis
   return (
     <>
@@ -74,6 +84,16 @@ export function Detail({
         <div className="section-title">
           <h1>{task.title}</h1>
           <Status value={task.status} />
+          {!terminal(task.status) && (
+            <button className="quiet more" disabled={task.stopping} onClick={cancel}>
+              {task.stopping ? '等待停止确认' : '取消任务'}
+            </button>
+          )}
+          {cancelError && (
+            <span role="alert" className="red">
+              {cancelError}
+            </span>
+          )}
         </div>
         <div className="meta">
           <code>#{task.id.slice(0, 8)}</code>

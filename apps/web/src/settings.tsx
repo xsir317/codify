@@ -153,6 +153,55 @@ function Assets({ me, members }: Props) {
     </div>
   )
 }
+function Training({ me }: Props) {
+  const url = 'admin/projects/' + me.project.id + '/training'
+  const [rows, setRows] = useState<{ actorId: string; name: string; enabled: boolean }[]>([])
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  async function refresh() {
+    setRows(await request<typeof rows>(url))
+  }
+  useEffect(() => {
+    void refresh().catch((e) => setNote(message(e)))
+  }, [])
+  async function change(actorId: string, enabled: boolean) {
+    setBusy(true)
+    try {
+      await request(url, { actorId, enabled })
+      await refresh()
+      setNote('权限已更新。变更前的任务不会获得新增权限。')
+    } catch (e) {
+      setNote(message(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="panel">
+      <h2>页面开发权限</h2>
+      <p className="subtext">可在活动页目录中修改 HTML 和样式。收回权限后，尚未完成的操作会重新核验。</p>
+      {rows.map((row) => (
+        <div className="owner-row" key={row.actorId}>
+          <b className="user-name">{row.name}</b>
+          <small>{row.enabled ? '页面开发' : '只读'}</small>
+          <button
+            className="secondary more"
+            disabled={busy}
+            onClick={() => change(row.actorId, !row.enabled)}
+            aria-label={row.name + (row.enabled ? ' 收回权限' : ' 授予权限')}
+          >
+            {row.enabled ? '收回权限' : '授予权限'}
+          </button>
+        </div>
+      ))}
+      {note && (
+        <div className="notice" role="status">
+          {note}
+        </div>
+      )}
+    </section>
+  )
+}
 export function Settings(props: Props) {
   return (
     <>
@@ -160,7 +209,10 @@ export function Settings(props: Props) {
       <p className="subtext">
         {props.me.project.name} · {props.me.project.id}
       </p>
-      <Assets {...props} />
+      <div className="stack">
+        <Assets {...props} />
+        <Training {...props} />
+      </div>
     </>
   )
 }

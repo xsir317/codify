@@ -1,3 +1,4 @@
+import { requestStop } from './stop.ts'
 import { assetService } from './assets.ts'
 import { workKinds } from '../../../packages/shared/src/dispatch.ts'
 import { randomUUID } from 'node:crypto'
@@ -85,6 +86,7 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       allowed: allowedWork(role),
       write: role.repo.write,
       manage: !!role.manage,
+      roleVersion: role.version,
       online: online(),
     }
   })
@@ -111,6 +113,17 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     return entries.flatMap((t) => (t ? [taskSummary(t)] : []))
   })
   app.get('/api/tasks/:id', view)
+  app.post('/api/tasks/:id/cancel', async (req) => {
+    const actor = await member(req)
+    const { id } = z.object({ id: z.uuid() }).parse(req.params)
+    return store.change(id, (task) => {
+      if (task.actorId !== actor.actorId || task.projectId !== actor.projectId)
+        throw new ApiError(403, '只能取消自己发起的任务')
+      if (terminal(task.status)) throw new ApiError(409, '任务已结束')
+      requestStop(task, 'cancelled')
+      return { status: task.status }
+    })
+  })
   app.get('/api/tasks/:id/events', async (req, reply) => {
     let current = await view(req)
     reply.hijack()
@@ -166,6 +179,28 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       .parse(req.body)
     await assets.confirm(actor, id, revision, selected)
     return assets.get(actor, id)
+  })
+  const training = '/api/admin/projects/:project/training'
+  app.get(training, async (req) => {
+    await admin(req)
+    return Promise.all(
+      ['bob', 'lin'].map(async (actorId) => {
+        const role = await store.getRole(project.id, actorId)
+        return {
+          actorId,
+          name: role?.name,
+          enabled: role?.repo.write.includes('activity/page/**') ?? false,
+        }
+      }),
+    )
+  })
+  app.post(training, async (req) => {
+    const manager = await admin(req)
+    const { actorId, enabled } = z
+      .strictObject({ actorId: z.enum(['bob', 'lin']), enabled: z.boolean() })
+      .parse(req.body)
+    const role = await store.setTraining(project.id, manager, actorId, enabled)
+    return { version: role.version }
   })
   return app
 }

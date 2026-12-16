@@ -46,6 +46,7 @@ export function projectTask(task: Task, viewer: Role): TaskView {
     events: task.events,
     elapsedMs: result?.elapsedMs ?? null,
     cleaned: result?.cleaned ?? null,
+    stopping: !!attempt?.stop && !attempt.finishedAt,
     revisionCount: task.revisions.length,
     attemptCount: task.attempts.filter((a) => a.revisionId === rev.id).length,
   }

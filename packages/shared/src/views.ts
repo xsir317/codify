@@ -14,6 +14,7 @@ export interface SessionInfo extends Member {
   scope: GitScope
   allowed: Work['kind'][]
   write: string[]
+  roleVersion: number
   manage: boolean
   online: boolean
 }
@@ -40,4 +41,5 @@ export interface TaskView extends TaskSummary {
   cleaned: boolean | null
   revisionCount: number
   attemptCount: number
+  stopping: boolean
 }
