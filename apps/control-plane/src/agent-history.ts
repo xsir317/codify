@@ -67,7 +67,7 @@ export async function callAgent(
   const requestId = randomUUID()
   const messageId = body.clientMessageId
   const fileIds = body.fileIds ?? []
-  if (fileIds.length && mode !== 'discuss')
+  if (fileIds.length && mode === 'reserve')
     throw new ApiError(409, '请先在讨论中分析附件，再单独确认修改范围。')
   const summaries: string[] = []
   if (fileIds.length) {
@@ -116,7 +116,10 @@ export async function callAgent(
       : undefined,
   })
   const entry: RecordEntry = { run, roleVersion: owner.version }
-  if (fileIds.length) entry.fileIds = fileIds
+  if (fileIds.length) {
+    entry.fileIds = fileIds
+    if (mode !== 'discuss') entry.notice = '附件仅作参考。' + run.output
+  }
   if (run.artifact) entry.artifactId = (await createAgentArtifact(tx, owner, id)).id
   history.requests[messageId] = entry
   if (run.endAt > run.at) {
@@ -169,7 +172,7 @@ export async function describeAgent(
       actualModelId: run.actualModelId,
       actualEffortId: run.actualEffortId,
       progress: result.progress,
-      notice: record.notice,
+      notice: permitted ? record.notice : undefined,
       ...(permitted
         ? {
             files: attachments,

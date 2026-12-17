@@ -29,7 +29,28 @@ test('ADP-03 纯文本实现一次性返回，图文实现按时产生可核验�
   })
   assert.equal(basic.inspect(single, 1000).status, 'completed')
   assert.equal(single.actualEffortId, undefined)
+  assert.throws(() => basic.stop({ ...single, endAt: 2000 }, true, 1500), /强制停止/)
   assert.throws(() => workAdapter('unknown'))
+})
+
+test('ADP-03、08 追加不改写已展示的片段，模拟字符用量随答复和追加更新', () => {
+  const adapter = workAdapter(options.engine)
+  const r = adapter.send(input)
+  const before = adapter.inspect(r, 9300)
+  adapter.steer(r, '只调移动端', 9400)
+  assert.equal(adapter.inspect(r, 9500).text, before.text)
+  const final = adapter.inspect(r, 17000)
+  assert.deepEqual(r.usage, {
+    input: Array.from(input.text + '只调移动端').length,
+    output: Array.from(final.text).length,
+  })
+  const q = adapter.send({ ...input, text: '规划活动结束页' })
+  const choice = q.question!.options[1]!
+  adapter.answer(q, q.question!.id, choice, 1500)
+  assert.deepEqual(q.usage, {
+    input: Array.from('规划活动结束页' + choice).length,
+    output: Array.from(q.output).length,
+  })
 })
 
 test('ADP-05 至 07 定向停止、只允许已核对的补充要求、回答不能代批', () => {

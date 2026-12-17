@@ -105,12 +105,22 @@ test('CHAT-07 回收当前身份可见历史与页面权限后，回放及后续
   assert.ok(!JSON.stringify(updated).includes('data-stock-time'))
   assert.equal((await send('修改按钮样式')).runs.length, 2)
 })
-test('CHAT-08 执行中只接受讨论，不能追加第二个工作区；角色可看自己的模拟权限', async (t) => {
-  const { call, send, run, read } = await start(t, '只加上次更新时间')
-  assert.equal((await send('排查库存')).runs.length, 1)
+test('CHAT-08、ADP-02 执行中拒绝第二个普通请求，不另开工作区也不进入会话', async (t) => {
+  const { call, url, initial, send, run, read } = await start(t, '只加上次更新时间')
+  const conflict = await call(url + '/messages', {
+    text: '排查库存',
+    version: initial.version,
+    clientMessageId: randomUUID(),
+  })
+  assert.equal(conflict.statusCode, 409, conflict.body)
+  assert.match(conflict.json().message, /等待本轮/)
+  const busy = await read()
+  assert.equal(busy.runs.length, 1)
+  assert.equal(busy.turns.length, 1)
   assert.equal((await call('me')).json().mock.publish, true)
   await run()
   assert.match((await read()).turns[0]!.answer, /时间.*频率/)
+  assert.match((await send('我上一条说了什么？')).turns.at(-1)!.answer, /只加上次更新时间/)
 })
 test('CHAT-06 放弃暂停轮后保留可见候选和限制，原候选仍不可交付', async (t) => {
   const { run, call, read, send, url } = await start(t, '开放全球活动')

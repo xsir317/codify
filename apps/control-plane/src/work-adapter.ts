@@ -99,8 +99,9 @@ function plain(input: AdapterInput) {
 }
 function interactive(input: AdapterInput) {
   const run = plain(input)
+  if (input.materialSummary) run.output = input.materialSummary
   if (input.mode === 'discuss') {
-    if (input.materialSummary) run.output = input.materialSummary
+    if (input.materialSummary) run.tools = ['核对随消息提供的参考材料']
     else if (input.text === '规划活动结束页') {
       run.question = {
         id: randomUUID(),
@@ -123,6 +124,18 @@ function interactive(input: AdapterInput) {
   return run
 }
 
+function finalText(run: MockRun) {
+  return (
+    run.output +
+    (run.supplements?.length ? ' 已纳入补充要求「' + run.supplements.join('、') + '」。' : '')
+  )
+}
+function updateUsage(run: MockRun, text: string) {
+  if (!run.usage) return
+  run.usage.input += Array.from(text).length
+  run.usage.output = Array.from(finalText(run)).length
+}
+
 function adapter(engine: string, send: WorkAdapter['send']): WorkAdapter {
   const probe = () => probeAgent(engine)
   const feature = (run: MockRun) => probe().models.find((m) => m.id === run.modelId)?.capabilities
@@ -133,14 +146,20 @@ function adapter(engine: string, send: WorkAdapter['send']): WorkAdapter {
       return now >= run.endAt
         ? { status: 'failed', text: '问题等待超时，本轮已结束。' }
         : { status: 'waiting', text: run.output }
-    const text =
-      run.output +
-      (run.supplements?.length ? ' 已纳入补充要求「' + run.supplements.join('、') + '」。' : '')
     const stream = newStream(run.agentSessionRef, run.requestId)
-    const events = normalizeReply(run.agentSessionRef, run.requestId, text, !!feature(run)?.textDelta)
+    const events = normalizeReply(
+      run.agentSessionRef,
+      run.requestId,
+      run.output,
+      !!feature(run)?.textDelta,
+    )
+    // A supplement can extend the final reply but never rewrite an emitted delta.
+    events[events.length - 1]!.text = finalText(run)
     const fraction = (now - run.at) / Math.max(1, run.endAt - run.at)
     const count =
-      now >= run.endAt ? events.length : 1 + Number(fraction >= 0.2) + Number(fraction >= 0.72)
+      now >= run.endAt
+        ? events.length
+        : Math.min(events.length - 1, 1 + Number(fraction >= 0.2) + Number(fraction >= 0.72))
     for (const e of events.slice(0, count)) consume(stream, e)
     return {
       status: stream.status,
@@ -179,6 +198,7 @@ function adapter(engine: string, send: WorkAdapter['send']): WorkAdapter {
       if (!/^(?:只调移动端|优先移动端|保留顶部导航)[。！]?$/.test(text))
         reject('本轮模拟分析仅可补充「只调移动端」「优先移动端」或「保留顶部导航」。新需求请另行提交。')
       ;(run.supplements ??= []).push(text)
+      updateUsage(run, text)
     },
     answer(run, id, text, now) {
       const q = run.question
@@ -187,6 +207,7 @@ function adapter(engine: string, send: WorkAdapter['send']): WorkAdapter {
       delete run.question
       run.endAt = now
       run.output = '已选择「' + text + '」。本轮只确认方案，未修改或发布。'
+      updateUsage(run, text)
     },
   }
 }

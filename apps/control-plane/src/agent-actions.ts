@@ -77,7 +77,7 @@ async function act(store: Store, tx: Transaction, ctx: Context, input: z.infer<t
     case 'stop':
     case 'forceStop':
       adapter.stop(run, input.action === 'forceStop', now)
-      if (item.queued) item.notice = '排队内容未发送，请重新确认。'
+      if (item.queued) item.notice = '排队内容未发送，请重新确认「' + item.queued.text + '」。'
       delete item.queued
       break
     case 'steer':
@@ -147,11 +147,9 @@ export function registerAgentActions(
       .limit(50)
     for (const job of jobs)
       await store.db.transaction(async (tx) => {
-        const actor = await store.getRole(projectId, job.actorId)
-        if (!actor?.active) return
-        const ctx = await context(store, tx, actor, job.id, true)
-        const { state, view, owner } = ctx
-        const history = state.agent
+        const [thread] = await tx.select().from(threads).where(eq(threads.id, job.id)).for('update')
+        if (!thread) return
+        const history = thread.data.agent
         if (!history?.active || !history.due || history.due > now) return
         const current = history.requests[history.active]!
         const { run, queued } = current
@@ -165,18 +163,22 @@ export function registerAgentActions(
           delete run.question
         }
         await store.sessions.finish(tx, run.agentSessionRef)
-        await persist(tx, ctx)
+        const save = () =>
+          tx
+            .update(threads)
+            .set({ data: thread.data, updatedAt: new Date() })
+            .where(eq(threads.id, job.id))
+        await save()
         if (!queued) return
         try {
-          if (
-            !owner.canCreate ||
-            queued.guard !== guard(ctx) ||
-            view.agent?.warning ||
-            finished.status !== 'completed'
-          )
-            throw new ApiError(409, '排队条件已变化。')
           await tx.transaction(async (nested) => {
-            const next = await context(store, nested, owner, job.id, true)
+            const actor = await store.getRole(projectId, job.actorId, nested)
+            if (!actor?.active || !actor.canCreate || finished.status !== 'completed')
+              throw new ApiError(409, '排队条件已变化。')
+            const next = await context(store, nested, actor, job.id, true)
+            const { owner, view } = next
+            if (queued.guard !== guard(next) || view.agent?.warning)
+              throw new ApiError(409, '排队条件已变化。')
             if (next.executionBarrier) throw new ApiError(409, next.executionBarrier)
             await store.sessions.verify(
               nested,
@@ -195,8 +197,8 @@ export function registerAgentActions(
           })
         } catch (error) {
           if (!(error instanceof ApiError)) throw error
-          current.notice = '条件已变化，排队内容未发送，请重新核对。'
-          await persist(tx, ctx)
+          current.notice = '条件已变化，排队内容未发送，请重新核对「' + queued.text + '」。'
+          await save()
         }
       })
   }

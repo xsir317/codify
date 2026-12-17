@@ -8,7 +8,13 @@ import { workAdapter } from './work-adapter.ts'
 import { agentOptions } from '../../../packages/shared/src/agent-catalog.ts'
 import { readAgentSettings } from './agent-settings.ts'
 import { releasePending } from './release-store.ts'
-import { agentSessions as sessions, mockAgentSessions as native, tasks, threads } from './schema.ts'
+import {
+  agentRequests,
+  agentSessions as sessions,
+  mockAgentSessions as native,
+  tasks,
+  threads,
+} from './schema.ts'
 import { expireAfter, sessionView } from './session-policy.ts'
 import type { Transaction } from './store.ts'
 import { activeStatuses, closeBarrier } from './thread-state.ts'
@@ -52,7 +58,7 @@ export function agentSessionService(db: PostgresJsDatabase) {
   async function summaries(tx: Transaction, rows: Thread[]) {
     const ids = rows.map((r) => r.id)
     const records = await bindings(tx, ids)
-    const busy = new Set<string>()
+    const busy = new Set(rows.filter((r) => r.data.agent?.active).map((r) => r.id))
     const byRun = new Map<string, string>()
     for (const row of rows)
       for (const turn of row.data.turns) if (turn.runId) byRun.set(turn.runId, row.id)
@@ -137,8 +143,17 @@ export function agentSessionService(db: PostgresJsDatabase) {
         .limit(1)
       if (other) throw new ApiError(409, '这段对话仍有工作在执行，请等待本轮结束。')
     }
-    if (!row && !chat.agentSessionRef) return // historical, unbound workflow
+    if (!row && !chat.agentSessionRef && !chat.agentRequest) return // historical, unbound workflow
     if (chat.agentRequest) {
+      const request = chat.agentRequest
+      if (!chat.agentSessionRef || request.engine !== row?.binding.engine)
+        throw new ApiError(409, '工作请求与绑定的执行者不符。')
+      const [record] = await tx
+        .select()
+        .from(agentRequests)
+        .where(and(eq(agentRequests.id, request.requestId), eq(agentRequests.threadId, chat.threadId)))
+      if (!record || digest(record.selection) !== digest(request))
+        throw new ApiError(409, '工作请求与已登记的模型或档位不符。')
       const settings = await readAgentSettings(tx, role.projectId)
       const current = agentOptions(settings, chat.agentRequest)
       if (current.warning) throw new ApiError(409, current.warning)
@@ -209,7 +224,7 @@ export function agentSessionService(db: PostgresJsDatabase) {
     for (const { bindingId, threadId } of due)
       await db.transaction(async (tx) => {
         const [thread] = await tx.select().from(threads).where(eq(threads.id, threadId)).for('update')
-        if (!thread) return
+        if (!thread || thread.data.agent?.active) return
         const ids = thread.data.turns.flatMap((t) => (t.runId ? [t.runId] : []))
         const runs = await tx
           .select({ status: tasks.status })
