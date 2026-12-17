@@ -30,7 +30,7 @@ while (!closing) {
       (id) => resolveMain(runner, id),
       (request) => syncMain(runner, request),
     )
-    console.info('Codify · 节点已连接，使用模拟 OpenCode')
+    console.info('Codify · 节点已连接，使用模拟工作 AI')
     while (!closing && link.online()) {
       if (!(await runNext(runner, link))) await delay(500)
     }

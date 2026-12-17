@@ -4,8 +4,9 @@ import type { KeyObject } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { digest, sign, validSignature, type Signed } from './sign.ts'
 import { writable, readable, type GitScope } from './scope.ts'
+import { probeAgent, type BoundModel } from './agent-catalog.ts'
 
-export type AgentTarget = import('./agent-catalog.ts').BoundModel & {
+export type AgentTarget = BoundModel & {
   requestId: string
   settingsVersion: number
 }
@@ -85,6 +86,31 @@ export const validityMs = 120_000
 export function featureBranch(target: Pick<Target, 'taskId' | 'revisionId'>) {
   return 'codify/' + target.taskId + '/' + target.revisionId
 }
+
+// Check the same selection against the local registry when signing and before execution.
+function engineFor({ agentRequest: request, threadId, agentSessionRef }: Target) {
+  if (request === undefined) return 'mock-opencode' // Legacy tasks have no model selection.
+  if (
+    !request ||
+    ![threadId, agentSessionRef, request.requestId].every((id) => typeof id === 'string' && id.trim()) ||
+    !Number.isSafeInteger(request.settingsVersion) ||
+    request.settingsVersion < 1 ||
+    Object.keys(request).some(
+      (key) => !['requestId', 'settingsVersion', 'engine', 'modelId', 'effortId'].includes(key),
+    )
+  )
+    throw new Error('工作请求的会话绑定、配置版本或参数不符合约定')
+  const model = probeAgent(request.engine).models.find((m) => m.id === request.modelId)
+  if (
+    !model ||
+    (model.efforts.length
+      ? !model.efforts.some((e) => e.id === request.effortId)
+      : request.effortId !== undefined)
+  )
+    throw new Error('工作引擎不支持本轮模型或思考强度')
+  return request.engine
+}
+
 function permissions(target: Target, work: Work, scope: GitScope, at: number, allow: boolean) {
   if (Object.keys(work).length !== 1 || !supports(work, scope)) throw new Error('不支持的执行请求')
   const allowCreatePr =
@@ -96,7 +122,7 @@ function permissions(target: Target, work: Work, scope: GitScope, at: number, al
   return {
     ...target,
     version: '1.0',
-    engine: target.agentRequest?.engine ?? 'mock-opencode',
+    engine: engineFor(target),
     scopeHash: digest({ work, git }),
     issuedAt: new Date(at).toISOString(),
     expiresAt: new Date(at + validityMs).toISOString(),
