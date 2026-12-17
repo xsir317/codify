@@ -11,6 +11,7 @@ export interface Target {
   chatProject?: ProjectMode
   agentSessionRef?: string
   registeredBase?: string
+  syncFrom?: string
   parentCandidate?: { id: string; digest: string }
   revisionId: string
   attemptId: string
@@ -157,6 +158,17 @@ export function checkedDelta(
   parent?: Change[],
 ) {
   validateParent(target, work, scope, parent)
+  if (target.syncFrom !== undefined) {
+    if (
+      !/^[0-9a-f]{40}$/.test(target.syncFrom) ||
+      target.syncFrom === target.baseCommitSha ||
+      !parent ||
+      work.kind === 'diagnose' ||
+      !isDeepStrictEqual(changes, parent)
+    )
+      throw new Error('同步检查只能验证已核对的主干与原任务改动')
+    return []
+  }
   const old = new Map(parent?.map((c) => [c.path, c]))
   const next = checkedFiles(changes, (path) => writable(scope, path))
   const paths = filesFor(work.kind)

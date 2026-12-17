@@ -2,6 +2,7 @@ import type { CreateRequest } from '../../../packages/shared/src/model.ts'
 import type { ThreadTurn } from '../../../packages/shared/src/threads.ts'
 
 interface Interpretation {
+  main?: 'inspect' | 'sync'
   kind?: CreateRequest['kind']
   reply?: string
   intent?: ThreadTurn['intent']
@@ -44,6 +45,19 @@ const edits: [RegExp, CreateRequest['kind']][] = [
 ]
 export function interpret(text: string): Interpretation {
   const line = text.trim().replace(/[\s，,。！!、]/gu, '')
+  const main = line.replace(/^(?:请)?(?:帮我|帮忙)?/, '')
+  if (
+    /^(?:查看|看看|检查|对比)?(?:一下)?(?:最新)?(?:main|主干)(?:最近)?(?:变化|更新|有什么变化|改了什么|有什么更新|有没有更新|改了什么导出依赖加好了吗)[？?]?$/i.test(
+      main,
+    )
+  )
+    return { main: 'inspect' }
+  if (
+    /^(?:同步|拉取|拉|rebase|更新)(?:一下)?(?:到)?(?:最新)?(?:的)?(?:主干|main|代码)(?:的)?(?:最新)?(?:代码|变动|变化)?(?:保留我改的页面|保留我的改动|继续开发)?$/i.test(
+      main,
+    )
+  )
+    return { main: 'sync' }
   if (/下单|结算/.test(line))
     return { reply: '本次只能核实页面样本。下单时是否再次校验库存，需要后端提供依据。' }
   if (/客服/.test(line))
