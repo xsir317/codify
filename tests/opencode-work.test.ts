@@ -7,6 +7,8 @@ test('ADP-09 只将明确单项文案修改映射为页面授权，问句与平�
   assert.equal(nativePlan('把活动页标题改为「暖冬特惠」').kind, 'copy')
   assert.equal(nativePlan('把按钮文案改为「查询库存」').kind, 'copy')
   assert.equal(nativePlan('如果把按钮改为查询库存会怎样？').kind, undefined)
+  assert.equal(nativePlan('把按钮改为查询库存好吗？').kind, undefined)
+  assert.equal(nativePlan('把按钮改为「有货吗？」').kind, 'copy')
   assert.equal(nativePlan('提测').intent, 'DEPLOY_TEST')
   assert.throws(() => nativePlan('修改计价规则'))
   assert.throws(() => nativePlan('把按钮改为<script>'))

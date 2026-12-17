@@ -7,7 +7,7 @@ const editable =
   /^(?:请)?(?:帮我)?(?:把|将)?(?:这个|当前)?(?:活动页|活动|页面)?(?:的)?(标题|按钮(?:的)?(?:文案|文字|文本)?)(?:修改为|改为|改成|换成|设置为|修改成)\s*(.+)$/u
 function replacement(text: string) {
   const match = editable.exec(text)
-  if (!match) return
+  if (!match || /[?？]$/u.test(text)) return
   const field = match[1] === '标题' ? 'title' : 'buttonLabel'
   const raw = match[2]!.trim()
   const value =
@@ -34,17 +34,19 @@ export function nativePlan(text: string): ReturnType<typeof interpret> {
   return { reply: '正在等待工作 AI 的回复。' }
 }
 
-export function authorizePage(text: string, before: string, after: string) {
+export function checkPageRequest(text: string, before: string) {
   const target = replacement(text)
   const original = parseOpenCodePage(before)
+  if (!target || !original) throw new ApiError(409, '请核对页面和改动目标。')
+  if (original[target.field] === target.value)
+    throw new ApiError(409, '当前文案已是目标内容，无需重复修改。')
+  return target
+}
+
+export function authorizePage(text: string, before: string, after: string) {
+  const target = checkPageRequest(text, before)
   const page = validateOpenCodeEdit({ before, after })
-  if (
-    !target ||
-    !original ||
-    original[target.field] === target.value ||
-    page[target.field] !== target.value
-  )
-    throw new Error('实际文案与本轮指令不一致。')
+  if (page[target.field] !== target.value) throw new Error('实际文案与本轮指令不一致。')
 }
 export function checkedReply(text: string) {
   if (

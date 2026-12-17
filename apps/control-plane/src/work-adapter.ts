@@ -31,7 +31,7 @@ interface AdapterInput {
   reply?: string
   materialSummary?: string
 }
-export interface MockRun {
+export interface AgentRun {
   external?: {
     phase: 'pending' | 'claimed' | 'stopping' | 'settled'
     mode: 'discuss' | 'edit'
@@ -62,16 +62,16 @@ export interface WorkAdapter {
   resume: typeof resumeMockSession
   disposeSession: typeof disposeMockSession
   plan: typeof interpret
-  send(input: AdapterInput): MockRun
-  inspect(run: MockRun, now: number): { text: string; status: AgentStatus; progress?: string }
-  stop(run: MockRun, force: boolean, now: number): void
-  steer(run: MockRun, text: string, now: number): void
-  answer(run: MockRun, id: string, text: string, now: number): void
+  send(input: AdapterInput): AgentRun
+  inspect(run: AgentRun, now: number): { text: string; status: AgentStatus; progress?: string }
+  stop(run: AgentRun, force: boolean, now: number): void
+  steer(run: AgentRun, text: string, now: number): void
+  answer(run: AgentRun, id: string, text: string, now: number): void
 }
 const reject = (message: string): never => {
   throw new ApiError(409, message)
 }
-function accepted(input: AdapterInput, output: string): MockRun {
+function accepted(input: AdapterInput, output: string): AgentRun {
   const { options, requestId, agentSessionRef, at } = input
   const { engine, modelId, effortId, settingsVersion } = options
   return {
@@ -147,13 +147,13 @@ function interactive(input: AdapterInput) {
   return run
 }
 
-function finalText(run: MockRun) {
+function finalText(run: AgentRun) {
   return (
     run.output +
     (run.supplements?.length ? ' 已纳入补充要求「' + run.supplements.join('、') + '」。' : '')
   )
 }
-function updateUsage(run: MockRun, text: string) {
+function updateUsage(run: AgentRun, text: string) {
   if (!run.usage) return
   run.usage.input += Array.from(text).length
   run.usage.output = Array.from(finalText(run)).length
@@ -161,8 +161,8 @@ function updateUsage(run: MockRun, text: string) {
 
 function adapter(engine: string, send: WorkAdapter['send']): WorkAdapter {
   const probe = () => probeAgent(engine)
-  const feature = (run: MockRun) => probe().models.find((m) => m.id === run.modelId)?.capabilities
-  function inspect(run: MockRun, now: number): ReturnType<WorkAdapter['inspect']> {
+  const feature = (run: AgentRun) => probe().models.find((m) => m.id === run.modelId)?.capabilities
+  function inspect(run: AgentRun, now: number): ReturnType<WorkAdapter['inspect']> {
     if (run.stopped) return { status: 'cancelled', text: run.output }
     if (run.failed) return { status: 'failed', text: run.output }
     if (run.question)

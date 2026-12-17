@@ -20,10 +20,10 @@ import {
 import { ApiError } from './api-error.ts'
 import type { ThreadState } from './thread-state.ts'
 import { activeStatuses } from './thread-state.ts'
-import { workAdapter, type MockRun } from './work-adapter.ts'
+import { workAdapter, type AgentRun } from './work-adapter.ts'
 
 type RecordEntry = {
-  run: MockRun
+  run: AgentRun
   roleVersion: number
   fileIds?: string[]
   artifactId?: string

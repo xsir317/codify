@@ -1,6 +1,7 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { projects } from '../../apps/control-plane/src/schema.ts'
 import { session } from './session.ts'
 import { openCodeWorker } from '../../apps/control-plane/src/opencode-worker.ts'
 import type { OpenCodeJob } from '../../packages/shared/src/opencode.ts'
@@ -108,6 +109,30 @@ test('ADP-09 真实回执缺少模型信息时不推断，实际模型不匹配�
   const view = await read()
   assert.equal(view.session?.status, 'EXPIRED')
   assert.ok(!JSON.stringify(view).includes('不应展示'))
+})
+test('ADP-09 没有实际改动时保留原会话，不调用工作节点', async (t) => {
+  const { worker, claim, finish, send, read } = await start(t)
+  await finish(await claim())
+  assert.equal((await send('把按钮改成查看库存')).statusCode, 409)
+  assert.equal(await worker.claim(), undefined)
+  assert.equal((await read()).session?.status, 'ACTIVE')
+})
+test('ADP-09 编辑期间项目策略变更时停止并拒收，节点可继续领单', async (t) => {
+  const { store, project, worker, claim, finish, send, read } = await start(t)
+  await finish(await claim())
+  await send('把按钮改成查询库存')
+  const job = await claim()
+  const data = { ...project, policyVersion: project.policyVersion + 1 }
+  await store.db
+    .insert(projects)
+    .values({ id: project.id, data })
+    .onConflictDoUpdate({ target: projects.id, set: { data } })
+  assert.equal(await worker.valid(job), false)
+  await finish(job, job.page.replace('查看库存', '查询库存'))
+  const view = await read()
+  assert.equal(view.candidates.length, 0)
+  assert.equal(view.turns.at(-1)?.agent?.status, 'failed')
+  assert.equal(await worker.claim(), undefined)
 })
 test('ADP-09 未领取前可立即停止，不会再进入工作节点', async (t) => {
   const { worker, read, call, url } = await start(t)

@@ -82,7 +82,11 @@ export function openCodeWorker(store: Store, projectId: string) {
         task.revisions.at(-1)?.baseCommitSha !== sampleHead
       )
         return false
-      requireCurrent(task, project, owner)
+      try {
+        requireCurrent(task, project, owner)
+      } catch {
+        return false
+      }
       if (!(await validGate(store, tx, task, owner, 'PLAN'))) return false
     } else if (task || turn.runId) return false
     try {

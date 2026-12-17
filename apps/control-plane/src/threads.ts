@@ -18,6 +18,7 @@ import {
   threadTurns,
 } from './thread-state.ts'
 import { workAdapter } from './work-adapter.ts'
+import { checkPageRequest } from './opencode-policy.ts'
 import { registerAgentActions } from './agent-actions.ts'
 import { callAgent, describeAgent, selectAgent } from './agent-history.ts'
 import { readAgentSettings, liveOptions } from './agent-settings.ts'
@@ -246,6 +247,7 @@ export async function send(
       : openCodeInitialPage
     if (!page || !parseOpenCodePage(page))
       throw new ApiError(409, '无法核对当前活动页，请重新确认授权和版本。')
+    if (plan.kind) checkPageRequest(body.text, page)
   }
   const sync = plan.main
     ? await planSync(tx, ctx, runner.syncMain, plan.main, body.clientMessageId)
