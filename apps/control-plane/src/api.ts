@@ -24,6 +24,7 @@ import type { Store } from './store.ts'
 import { demoRoles, diagnosisScope, allowedWork } from './roles.ts'
 
 import { ApiError } from './api-error.ts'
+import { registerReleases } from './releases.ts'
 import { registerThreads } from './threads.ts'
 
 const taskInput = z.strictObject({
@@ -67,6 +68,7 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       throw new ApiError(403, '不接受跨站请求')
   })
   registerThreads(app, store, member)
+  registerReleases(app, store, member)
   app.get('/health', async () => ({ ok: true, runner: online() }))
   app.get('/api/demo', async (req) => {
     const sid = sessions.get(sessionKey(req))

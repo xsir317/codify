@@ -1,4 +1,4 @@
-import type { PagePreview } from './artifacts.ts'
+import type { PagePreview, Verification } from './artifacts.ts'
 
 export type MockAction = 'DEPLOY_TEST' | 'PUBLISH' | 'ROLLBACK'
 export type ReleaseAction = MockAction | 'REQUEST_BRAND' | 'CHECK'
@@ -50,6 +50,7 @@ export interface TestPage {
   number: number
   generation: number
   preview: PagePreview | null
+  verification: Verification[]
   untested: string[]
 }
 export interface BrandRequest extends TestPage {
