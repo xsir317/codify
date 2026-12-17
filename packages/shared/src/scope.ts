@@ -1,3 +1,5 @@
+import { protectedConfiguration } from './dependencies.ts'
+
 export interface RepoGrant {
   read: string[]
   write: string[]
@@ -90,6 +92,7 @@ export function writable(scope: GitScope, path: string) {
   return (
     scope.workspaceMode === 'write_isolated' &&
     readable(scope, path) &&
+    !protectedConfiguration(path) &&
     matches(path, scope.writableGlobs) &&
     !matches(path, scope.deniedWriteGlobs)
   )
