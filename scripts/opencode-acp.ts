@@ -21,7 +21,7 @@ interface AcpInput {
 type AcpOutcome =
   | { state: 'complete'; sessionId: string; tools: string[]; text: string }
   | { state: 'cancelled'; sessionId: string }
-  | { state: 'offline' | 'invalid' | 'unknown' }
+  | { state: 'offline' | 'invalid' | 'unknown' | 'lost' }
 
 function checkConfig(options: unknown) {
   if (!Array.isArray(options)) throw new Error('缺少会话配置')
@@ -147,11 +147,20 @@ export async function acpTurn(input: AcpInput): Promise<AcpOutcome> {
     if (
       init?.protocolVersion !== 1 ||
       init.agentInfo?.name !== 'OpenCode' ||
-      !init.agentCapabilities?.sessionCapabilities?.resume
+      !init.agentCapabilities?.sessionCapabilities?.resume ||
+      !init.agentCapabilities?.sessionCapabilities?.list
     )
       return { state: 'invalid' }
     phase = 'session'
     signal.throwIfAborted()
+    if (sessionId) {
+      // One isolated database per binding. No fallback to the latest or a new session.
+      const listing = await rpc.request('session/list', { cwd })
+      if (!Array.isArray(listing?.sessions)) return { state: 'invalid' }
+      if (!listing.sessions.some((s: { sessionId: string }) => s.sessionId === sessionId))
+        return { state: listing.nextCursor ? 'invalid' : 'lost' }
+      signal.throwIfAborted()
+    }
     const opened = await rpc.request(sessionId ? 'session/resume' : 'session/new', {
       cwd,
       mcpServers: [],

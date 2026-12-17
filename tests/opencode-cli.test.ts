@@ -4,7 +4,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { openCodeClient, type Invoke } from '../scripts/opencode-cli.ts'
+import { openCodeClient } from '../scripts/opencode-client.ts'
+import type { Invoke } from '../scripts/opencode-cli.ts'
 import type { OpenCodeJob } from '../packages/shared/src/opencode.ts'
 
 const model = 'qianmian/kimi-k3.1-pro'

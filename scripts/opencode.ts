@@ -2,9 +2,9 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createHash } from 'node:crypto'
-import { runOpenCode, disposeOpenCode, probeOpenCode } from './opencode-cli.ts'
+import { runOpenCode, disposeOpenCode, probeOpenCode } from './opencode-client.ts'
 import type { BridgeRequest, BridgeReply } from '../apps/control-plane/src/opencode-channel.ts'
-import { openCodeModel } from '../packages/shared/src/opencode.ts'
+import { openCodeModel, type OpenCodeProgress } from '../packages/shared/src/opencode.ts'
 
 async function main() {
   const version = await probeOpenCode()
@@ -53,17 +53,22 @@ async function main() {
       const cancel = new AbortController()
       const signal = AbortSignal.any([stop.signal, cancel.signal])
       console.log('开始', job.mode, job.requestId)
-      const result = runOpenCode(job, signal)
+      let progress: OpenCodeProgress | undefined
+      const result = runOpenCode(job, signal, (next) => {
+        progress = next
+      })
       try {
         while (!signal.aborted) {
           if (await Promise.race([result, delay(900, false)])) break
-          if ((await send({ type: 'poll' })).abort) cancel.abort()
+          if ((await send({ type: 'poll', progress })).abort) cancel.abort()
         }
         const receipt = await result
         await send({ type: 'finish', requestId: job.requestId, result: receipt })
         console.log(
           '回执',
           job.requestId,
+          receipt.transport,
+          receipt.fallback ? '备用' : '',
           receipt.ok
             ? '会话摘要 ' +
                 createHash('sha256').update(receipt.sessionId).digest('hex').slice(0, 12) +

@@ -7,7 +7,7 @@ const id = 'ses_abcdef123456'
 const init = {
   protocolVersion: 1,
   agentInfo: { name: 'OpenCode', version: '2.5.1' },
-  agentCapabilities: { sessionCapabilities: { resume: {} } },
+  agentCapabilities: { sessionCapabilities: { resume: {}, list: {} } },
 }
 const settings = {
   configOptions: [
@@ -30,6 +30,7 @@ function fixture(handle: (method: string, emit: Emit) => unknown) {
       )
       if (value !== undefined) return value
       if (method === 'initialize') return init
+      if (method === 'session/list') return { sessions: [{ sessionId: id }] }
       if (method === 'session/new') return { ...settings, sessionId: id }
       if (method === 'session/resume') return settings
       return { stopReason: 'end_turn' }
@@ -90,7 +91,14 @@ test('ADP-12 精确恢复，增量工具和回复按会话收集，历史、推�
     tools: ['read'],
     text: '已核对。',
   })
-  assert.deepEqual(f.calls, ['initialize', 'session/resume', 'marker', 'session/prompt', 'close'])
+  assert.deepEqual(f.calls, [
+    'initialize',
+    'session/list',
+    'session/resume',
+    'marker',
+    'session/prompt',
+    'close',
+  ])
   assert.deepEqual(f.progress, ['reading', 'responding'])
 })
 test('ADP-12 创建绑定可编辑，一次性请求只在配置和会话核对后发送', async () => {
@@ -120,6 +128,11 @@ test('ADP-12 原生会话、模型或恢复能力异常时不发送请求，不�
     assert.ok(!f.calls.includes('marker') && !f.calls.includes('session/new'))
     assert.equal(f.calls.at(-1), 'close')
   }
+})
+test('ADP-13 ACP 续接在自己的绑定目录核对原会话，丢失不创建', async () => {
+  const f = fixture((method) => (method === 'session/list' ? { sessions: [] } : undefined))
+  assert.equal((await f.run(id)).state, 'lost')
+  assert.deepEqual(f.calls, ['initialize', 'session/list', 'close'])
 })
 test('ADP-12 可区分握手离线、拒绝和已发送后结果未知', async () => {
   for (const [fail, err, expected] of [
