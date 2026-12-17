@@ -104,3 +104,26 @@
   border-radius: 8px;
   padding: 10px 16px;
 }
+.sample-page small {
+  width: 100%;
+  color: #3e4860;
+}
+@media (max-width: 420px) {
+  .sample-page.sample-compact {
+    padding: 8px;
+  }
+  .sample-compact span {
+    width: 100%;
+    text-align: center;
+  }
+}
+.checks .failed {
+  color: var(--danger);
+}
+.check-stage {
+  padding: 6px 0;
+  display: grid;
+  grid-template-columns: 6.4em minmax(0, 1fr);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

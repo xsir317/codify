@@ -1,8 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, FileSearch, FolderGit2, History, Terminal } from 'lucide-react'
+import {
+  ArrowUp,
+  FileSearch,
+  FolderGit2,
+  History,
+  Terminal,
+  GitCompareArrows,
+  ChevronDown,
+} from 'lucide-react'
 import { projectModes, type ProjectMode, type ThreadView } from '../../../packages/shared/src/threads.ts'
 import type { SessionInfo, TaskView } from '../../../packages/shared/src/views.ts'
-import { Timeline } from './detail.tsx'
+import { TaskReview, Timeline } from './detail.tsx'
+import { DeliveryPanel } from './delivery.tsx'
+import { Share, PatchPanel } from './patch.tsx'
+import { Versions, VersionDialog, type Inspect } from './versions.tsx'
 import { Mark, Status, Modal, date, message, request } from './ui.tsx'
 import './chat.css'
 
@@ -11,47 +22,74 @@ export const projects: Record<ProjectMode, string> = {
   brand: '联名活动页',
   pr: '活动页 · 仅交 PR',
 }
-const examples = ['库存为什么慢，先查别改']
+const examples = ['库存为什么慢，先查别改', '只加上次更新时间，别改频率', '修改按钮样式']
 const running = (run: TaskView) =>
   ['CREATED', 'REVIEWING', 'QUEUED', 'DISPATCHED', 'RUNNING', 'CHECKING', 'DELIVERING'].includes(
     run.status,
   )
 
-function Run({ run }: { run: TaskView }) {
+function needsResponse(run: TaskView) {
+  return ['PAUSED', 'AWAITING_REVISION', 'WAITING_EVIDENCE', 'AWAITING_SCOPE'].includes(run.status)
+}
+function Run({ run, thread, inspect }: { run: TaskView; thread: ThreadView; inspect: Inspect }) {
+  const versions = thread.candidates.filter((c) => c.runId === run.id)
+  const readOnly = thread.status === 'CLOSED'
+  const reply = needsResponse(run) || !!run.handoff || !!run.advice.length
   return (
-    <details className="run">
-      <summary>
-        <FileSearch size={16} />
-        {run.title}
-        <Status value={run.status} />
-      </summary>
-      <div className="stack">
-        <div className="meta">
-          <span>{run.workspaceMode === 'readonly' ? '只读' : '隔离修改'}</span>
-          <span>{run.historyMode === 'full' ? '完整 Git 历史' : '授权快照 · 无历史'}</span>
-          <span>
-            基线 <code>{run.baseCommitSha.slice(0, 7)}</code>
-          </span>
-          <span>执行 {run.attemptCount} 次</span>
-        </div>
-        {run.diagnosis && (
-          <div className="code">
-            <div>
-              {run.diagnosis.file} · 第 {run.diagnosis.line} 行
+    <div className="run-card" id={'run-' + run.id}>
+      <div className="run-strip">
+        <details className="run">
+          <summary>
+            <FileSearch size={16} />
+            {run.title}
+            <Status value={run.status} />
+          </summary>
+          <div className="stack">
+            <div className="meta">
+              <code>#{run.id.slice(0, 8)}</code>
+              <span>{run.workspaceMode === 'readonly' ? '只读' : '隔离修改'}</span>
+              <span>{run.historyMode === 'full' ? '完整 Git 历史' : '授权快照 · 无历史'}</span>
+              <span>
+                基线 <code>{run.baseCommitSha.slice(0, 7)}</code>
+              </span>
+              <span>执行 {run.attemptCount} 次</span>
             </div>
-            <pre>
-              schedule(request, <b>{run.diagnosis.intervalMs}</b>)
-              {run.diagnosis.commit && ' · ' + run.diagnosis.commit.slice(0, 7)}
-            </pre>
+            {run.access && <p>{run.access.reason}</p>}
+            {run.diagnosis && (
+              <div className="code">
+                <div>
+                  {run.diagnosis.file} · 第 {run.diagnosis.line} 行
+                </div>
+                <pre>
+                  schedule(request, <b>{run.diagnosis.intervalMs}</b>)
+                  {run.diagnosis.commit && ' · ' + run.diagnosis.commit.slice(0, 7)}
+                </pre>
+              </div>
+            )}
+            {!readOnly && (run.canObserve || run.observing) && <Share task={run} />}
+            {!reply && <TaskReview task={run} readOnly={readOnly} />}
+            <Timeline task={run} />
           </div>
-        )}
-        <Timeline task={run} />
+        </details>
+        {versions.map((v) => (
+          <button className="inspect" disabled={!v.patch} key={v.id} onClick={() => inspect(v.id)}>
+            <GitCompareArrows size={16} />
+            查看 V{v.number} 差异
+          </button>
+        ))}
       </div>
-    </details>
+      {reply && (
+        <div className="stack">
+          <TaskReview task={run} readOnly={readOnly} />
+        </div>
+      )}
+      {run.status === 'FAILED' && run.patch && <PatchPanel task={run} patch={run.patch} />}
+      {run.delivery && <DeliveryPanel task={run} readOnly={readOnly} />}
+    </div>
   )
 }
 
-function Messages({ thread }: { thread: ThreadView }) {
+function Messages({ thread, inspect }: { thread: ThreadView; inspect: Inspect }) {
   const log = useRef<HTMLDivElement>(null)
   const last = thread.turns.at(-1)
   useEffect(() => {
@@ -73,7 +111,7 @@ function Messages({ thread }: { thread: ThreadView }) {
                 工作 Agent <small>模拟 OpenCode</small>
               </b>
               <p>{turn.answer}</p>
-              {run && <Run run={run} />}
+              {run && <Run run={run} thread={thread} inspect={inspect} />}
             </div>
           </article>
         )
@@ -90,6 +128,9 @@ export function Chat({ id, me, open }: ChatProps) {
   const [busy, wait] = useState(false)
   const [confirm, ask] = useState<string>()
   const [linking, link] = useState(false)
+  const [selected, inspect] = useState<string>()
+  const [expanded, expand] = useState(false)
+  const [prIntent, confirmPR] = useState<string>()
   const [error, fail] = useState('')
   const [offline, disconnect] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
@@ -97,6 +138,10 @@ export function Chat({ id, me, open }: ChatProps) {
   const path = 'threads/' + encodeURIComponent(id ?? '')
   const active = thread?.runs.find(running)
   const closed = thread?.status === 'CLOSED'
+  const candidate = thread?.candidates.at(-1)
+  const version = thread?.candidates.find((c) => c.id === selected)
+  const draft = thread?.runs.find((r) => r.id === candidate?.runId)
+  const waiting = thread?.runs.findLast(needsResponse)
   async function finish(stop?: TaskView) {
     if (busy) return
     wait(true)
@@ -164,8 +209,15 @@ export function Chat({ id, me, open }: ChatProps) {
             })
       pending.current = null
       write('')
-      if (thread && !linking) setThread(result)
-      else open('thread/' + result.id)
+      if (thread && !linking) {
+        setThread(result)
+        const turn = result.turns.find((t) => t.clientMessageId === clientMessageId)
+        confirmPR(
+          turn?.intent === 'PR' && result.candidates.at(-1)?.id === candidate?.id
+            ? clientMessageId
+            : undefined,
+        )
+      } else open('thread/' + result.id)
     } catch (e) {
       fail(message(e))
     } finally {
@@ -174,7 +226,7 @@ export function Chat({ id, me, open }: ChatProps) {
   }
   if (id && !thread) return <p className={offline ? 'error' : 'loading'}>{offline || '正在读取对话…'}</p>
   return (
-    <section className={thread ? 'chat' : 'new-chat'}>
+    <section className={thread ? (candidate ? 'chat has-results' : 'chat') : 'new-chat'}>
       {!thread ? (
         <div className="welcome">
           <h1>今天想解决什么问题？</h1>
@@ -243,10 +295,61 @@ export function Chat({ id, me, open }: ChatProps) {
               </Modal>
             )}
           </header>
-          <Messages thread={thread} />
+          <Messages thread={thread} inspect={inspect} />
+          {candidate && (
+            <div className="results" data-expanded={expanded}>
+              <button
+                className="result-toggle"
+                onClick={() => expand(!expanded)}
+                aria-expanded={expanded}
+              >
+                <GitCompareArrows size={16} />
+                草稿 V{candidate.number} · {thread.project === 'pr' ? '版本与检查' : '版本与环境'}{' '}
+                <ChevronDown size={16} />
+              </button>
+              <section className="result-body">
+                <Versions thread={thread} inspect={inspect} />
+              </section>
+            </div>
+          )}
+          {version && (
+            <VersionDialog
+              key={version.id}
+              candidate={version}
+              run={thread.runs.find((r) => r.id === version.runId)!}
+              close={() => inspect(undefined)}
+            />
+          )}
         </>
       )}
       <div className="composer">
+        {!closed && waiting && (
+          <div className="thread-action pending">
+            <button
+              className="quiet"
+              onClick={() =>
+                document.getElementById('run-' + waiting.id)?.scrollIntoView({ block: 'start' })
+              }
+            >
+              <Status value={waiting.status} /> 查看依据
+            </button>
+            <button
+              className="quiet"
+              disabled={busy || waiting.stopping}
+              onClick={() => finish(waiting)}
+            >
+              放弃本轮
+            </button>
+          </div>
+        )}
+        {!closed && thread?.project === 'pr' && candidate && draft?.deliveryPlan && (
+          <DeliveryPanel
+            key={candidate.id}
+            task={draft}
+            candidate={candidate.number}
+            intent={prIntent}
+          />
+        )}
         {closed && (
           <div className="thread-action">
             <small>

@@ -1,15 +1,28 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { GitPullRequest } from 'lucide-react'
 import type { TaskView } from '../../../packages/shared/src/views.ts'
 import { request, message, Modal } from './ui.tsx'
 import './delivery.css'
 
-export function DeliveryPanel({ task }: { task: TaskView }) {
+export function DeliveryPanel({
+  task,
+  candidate,
+  intent,
+  readOnly = false,
+}: {
+  task: TaskView
+  candidate?: number
+  intent?: string
+  readOnly?: boolean
+}) {
   const [confirm, show] = useState(false)
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
   const d = task.delivery
   const plan = d ?? task.deliveryPlan
+  useEffect(() => {
+    if (intent && task.canDeliver && !readOnly) show(true)
+  }, [intent])
   if (!plan) return null
   const title = !d
     ? '交付本版改动'
@@ -83,23 +96,27 @@ export function DeliveryPanel({ task }: { task: TaskView }) {
     </div>
   )
   return (
-    <section className="panel delivery">
-      <div className="section-title">
-        <h3>
-          <GitPullRequest size={18} />
-          {title}
-        </h3>
-        <small>本机样本仓库</small>
-      </div>
-      {summary}
-      <p>
-        {d?.pr
-          ? '未合并、未发布。后续测试、合并和发布请走公司原流程。'
-          : d?.phase === 'STOPPED'
-            ? task.events.at(-1)?.message
-            : '特性分支保存在本机，PR 为模拟记录，主干保持不变。'}
-      </p>
-      {d?.phase === 'UNKNOWN' && (
+    <section className={candidate && !d ? 'delivery pr-action' : 'panel delivery'}>
+      {(!candidate || d) && (
+        <>
+          <div className="section-title">
+            <h3>
+              <GitPullRequest size={18} />
+              {title}
+            </h3>
+            <small>本机样本仓库</small>
+          </div>
+          {summary}
+          <p>
+            {d?.pr
+              ? '未合并、未发布。后续测试、合并和发布请走公司原流程。'
+              : d?.phase === 'STOPPED'
+                ? task.events.at(-1)?.message
+                : '特性分支保存在本机，PR 为模拟记录，主干保持不变。'}
+          </p>
+        </>
+      )}
+      {!readOnly && d?.phase === 'UNKNOWN' && (
         <div className="actions">
           <small>仅核对已发生的操作，暂不重试。</small>
           <button className="secondary" disabled={busy} onClick={() => recover('CHECK')}>
@@ -107,7 +124,7 @@ export function DeliveryPanel({ task }: { task: TaskView }) {
           </button>
         </div>
       )}
-      {d?.phase === 'RETRY' && (
+      {!readOnly && d?.phase === 'RETRY' && (
         <div className="actions">
           <small>{d.commit ? '分支已经创建，尚未找到模拟 PR。' : '已核对目标分支不存在。'}</small>
           <button className="primary" disabled={busy} onClick={() => recover('RETRY')}>
@@ -115,7 +132,7 @@ export function DeliveryPanel({ task }: { task: TaskView }) {
           </button>
         </div>
       )}
-      {task.recheckDelivery && (
+      {!readOnly && task.recheckDelivery && (
         <div className="actions">
           <small>评审依据或裁决权限已变化，本次只复核，不创建分支。</small>
           <button className="secondary" disabled={busy} onClick={() => deliver(true)}>
@@ -123,10 +140,11 @@ export function DeliveryPanel({ task }: { task: TaskView }) {
           </button>
         </div>
       )}
-      {task.canDeliver && (
+      {!readOnly && task.canDeliver && (
         <div className="actions">
           <small>
-            交付第 {task.revisionCount} 版 · {task.patch?.changes.length} 个文件
+            {candidate ? '交付 V' + candidate : '交付第 ' + task.revisionCount + ' 版'} ·{' '}
+            {task.patch?.changes.length} 个文件
           </small>
           <button className="primary" disabled={busy} onClick={() => show(true)}>
             创建本地 PR
@@ -138,8 +156,11 @@ export function DeliveryPanel({ task }: { task: TaskView }) {
           {error}
         </p>
       )}
-      {confirm && task.canDeliver && (
-        <Modal title="确认交付当前版本" close={() => show(false)}>
+      {confirm && task.canDeliver && !readOnly && (
+        <Modal
+          title={candidate ? '确认交付 V' + candidate : '确认交付当前版本'}
+          close={() => show(false)}
+        >
           <p>
             <b>{plan.title}</b>
           </p>

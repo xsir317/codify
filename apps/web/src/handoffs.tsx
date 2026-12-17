@@ -12,7 +12,13 @@ const labels = {
   WITHDRAWN: '已撤回',
   DONE: '交接完成',
 }
-export function Proposal({ value: h }: { value: Omit<Handoff, 'childId'> }) {
+export function Proposal({
+  value: h,
+  readOnly = false,
+}: {
+  value: Omit<Handoff, 'childId'>
+  readOnly?: boolean
+}) {
   const [text, write] = useState(h.proposal)
   const [error, fail] = useState('')
   const [busy, wait] = useState(false)
@@ -37,7 +43,7 @@ export function Proposal({ value: h }: { value: Omit<Handoff, 'childId'> }) {
   return (
     <section className="panel review-form">
       <h3>计价需求 · {labels[h.status]}</h3>
-      {draft ? (
+      {draft && !readOnly ? (
         <>
           <p>建议由 Alice 接手。确认页面范围不会发送计价需求。</p>
           <label>
@@ -59,7 +65,7 @@ export function Proposal({ value: h }: { value: Omit<Handoff, 'childId'> }) {
           {h.reference && <small>外部处理记录 · {h.reference}（人工登记）</small>}
         </>
       )}
-      {(draft || h.status === 'SENT') && (
+      {!readOnly && (draft || h.status === 'SENT') && (
         <div className="actions">
           <button className="quiet" disabled={busy} onClick={() => show('WITHDRAW')}>
             {draft ? '放弃草稿' : '撤回请求'}

@@ -90,6 +90,50 @@ function ScopePanel({ task }: { task: TaskView }) {
     </section>
   )
 }
+export function TaskReview({ task, readOnly = false }: { task: TaskView; readOnly?: boolean }) {
+  return (
+    <>
+      {!readOnly && task.status === 'AWAITING_SCOPE' && <ScopePanel task={task} />}
+      {task.handoff && (
+        <Proposal
+          readOnly={readOnly}
+          key={task.handoff.id + task.handoff.version}
+          value={task.handoff}
+        />
+      )}
+      <Reviews readOnly={readOnly} task={task} />
+      {task.advice.map((a) => (
+        <section className="panel" key={a.at}>
+          <div className="section-title">
+            <h3>技术意见</h3>
+            <span className="count">
+              第{' '}
+              {a.revisionId === task.revisionId
+                ? task.revisionCount
+                : task.history.findIndex((v) => v.id === a.revisionId) + 1}{' '}
+              版
+            </span>
+            <small>
+              {a.name} · {date(a.at)}
+              {a.own ? ' · 本人特授' : ''}
+            </small>
+          </div>
+          <p>{a.reason}</p>
+          <small>
+            {a.choice === 'REVISE'
+              ? '退回修改 · 意见只交给发起人，未发送给工作 Agent'
+              : a.choice === 'APPROVE'
+                ? '已批准本次受阻动作'
+                : '已拒绝本版方案'}
+          </small>
+        </section>
+      ))}
+      {!readOnly && task.status === 'AWAITING_REVISION' && <Respond task={task} />}
+      <Previous task={task} />
+    </>
+  )
+}
+
 export function Detail({
   task,
   back,
@@ -158,39 +202,7 @@ export function Detail({
             </div>
             {(task.canObserve || task.observing) && <Share task={task} />}
           </section>
-          {task.status === 'AWAITING_SCOPE' && <ScopePanel task={task} />}
-          {task.handoff && (
-            <Proposal key={task.handoff.id + task.handoff.version} value={task.handoff} />
-          )}
-          <Reviews task={task} />
-          {task.advice.map((a) => (
-            <section className="panel" key={a.at}>
-              <div className="section-title">
-                <h3>技术意见</h3>
-                <span className="count">
-                  第{' '}
-                  {a.revisionId === task.revisionId
-                    ? task.revisionCount
-                    : task.history.findIndex((v) => v.id === a.revisionId) + 1}{' '}
-                  版
-                </span>
-                <small>
-                  {a.name} · {date(a.at)}
-                  {a.own ? ' · 本人特授' : ''}
-                </small>
-              </div>
-              <p>{a.reason}</p>
-              <small>
-                {a.choice === 'REVISE'
-                  ? '退回修改 · 意见只交给发起人，未发送给工作 Agent'
-                  : a.choice === 'APPROVE'
-                    ? '已批准本次受阻动作'
-                    : '已拒绝本版方案'}
-              </small>
-            </section>
-          ))}
-          {task.status === 'AWAITING_REVISION' && <Respond task={task} />}
-          <Previous task={task} />
+          <TaskReview task={task} />
           {children}
           {task.conclusion && (
             <section className="panel report">

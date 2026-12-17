@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react'
-import { CheckCircle2, FileCode2, GitCompareArrows, Download, Eye, Inbox } from 'lucide-react'
+import {
+  AlertCircle,
+  CheckCircle2,
+  FileCode2,
+  GitCompareArrows,
+  Download,
+  Eye,
+  Inbox,
+} from 'lucide-react'
 import type { Patch, PagePreview } from '../../../packages/shared/src/artifacts.ts'
 import type { TaskView, Observed } from '../../../packages/shared/src/views.ts'
 import { request, message, date, Status } from './ui.tsx'
 import './patch.css'
 
-function Preview({ page }: { page: PagePreview }) {
+export function Preview({ page }: { page: PagePreview }) {
   return (
     <div className="page-preview">
       <div className="file-header">
@@ -13,15 +21,51 @@ function Preview({ page }: { page: PagePreview }) {
         <b>活动页预览</b>
         <small>静态样本 · 未连接库存接口</small>
       </div>
-      <div className="sample-page">
+      <div className={'sample-page' + (page.compact ? ' sample-compact' : '')}>
         <strong>{page.title}</strong>
         <span className={page.accent ? 'accent' : ''}>查看库存</span>
+        {page.timestampLabel && <small>{page.timestampLabel} 14:32（示例）</small>}
+        {page.dedupe && <small>连续点击时复用未完成的请求，静态预览不发起请求。</small>}
       </div>
     </div>
   )
 }
 
-export function Changes({ patch }: { patch: Patch }) {
+export function Checks({ patch }: { patch: Patch }) {
+  const ok = patch.exitCode === 0
+  return (
+    <div className="verification">
+      <div className="checks">
+        {ok ? (
+          <strong>
+            <CheckCircle2 size={15} />
+            检查通过
+          </strong>
+        ) : (
+          <strong className="failed">
+            <AlertCircle size={15} />
+            {patch.exitCode === null ? '检查未运行' : '检查失败'}
+          </strong>
+        )}
+        {patch.exitCode !== null && <span>隔离检查 · 退出码 {patch.exitCode}</span>}
+      </div>
+      {patch.verification?.map(({ phase, detail, exitCode }) => {
+        const label = { red: '复现', green: '修复后', regression: '回归' }[phase]
+        return (
+          <div key={phase} className="check-stage">
+            <b className={exitCode === 0 ? 'green' : exitCode === null ? 'muted' : 'red'}>
+              {label}
+              {exitCode === null ? '未运行' : exitCode === 0 ? '通过' : '失败'}
+            </b>
+            <span>{detail}</span>
+          </div>
+        )
+      })}
+      {patch.untested.length > 0 && <small>尚未验证{patch.untested.join('、')}。</small>}
+    </div>
+  )
+}
+export function Changes({ patch, checks = true }: { patch: Patch; checks?: boolean }) {
   return (
     <>
       {patch.changes.map(({ path, before, after }) => (
@@ -49,14 +93,7 @@ export function Changes({ patch }: { patch: Patch }) {
           )}
         </details>
       ))}
-      <div className="checks">
-        <strong>
-          <CheckCircle2 size={15} />
-          检查通过
-        </strong>
-        <span>隔离检查 · 退出码 {patch.exitCode}</span>
-      </div>
-      {patch.untested.length > 0 && <small>尚未验证{patch.untested.join('、')}。</small>}
+      {checks && <Checks patch={patch} />}
     </>
   )
 }

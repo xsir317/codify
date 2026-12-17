@@ -29,7 +29,7 @@ export function Respond({ task }: { task: TaskView }) {
   return (
     <section className="panel review-form">
       <h3>由你决定下一步</h3>
-      <p>可以暂不处理，或取消任务。修订后，{execute ? '执行' : '交付'}前仍需技术负责人确认。</p>
+      <p>可以暂不处理，或放弃本轮。修订后，{execute ? '执行' : '交付'}前仍需技术负责人确认。</p>
       <div className="filter">
         <button aria-pressed={!appeal} onClick={() => choose(false)}>
           修改方案

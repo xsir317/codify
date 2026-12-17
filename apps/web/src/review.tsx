@@ -10,7 +10,7 @@ const outcomes = {
   PAUSE: { label: '需人工裁决', tone: 'red', icon: PauseCircle },
   FAILED: { label: '评审故障', tone: 'red', icon: AlertCircle },
 }
-export function Reviews({ task }: { task: TaskView }) {
+export function Reviews({ task, readOnly = false }: { task: TaskView; readOnly?: boolean }) {
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
   const last = task.reviews.at(-1)
@@ -61,7 +61,7 @@ export function Reviews({ task }: { task: TaskView }) {
           </p>
         </div>
       )}
-      {task.status === 'WAITING_EVIDENCE' && task.kind !== 'compat' && (
+      {!readOnly && task.status === 'WAITING_EVIDENCE' && task.kind !== 'compat' && (
         <div className="actions">
           <small>由项目管理员补齐资料后，使用同一版本复核。</small>
           <button className="secondary" disabled={busy} onClick={confirm}>
