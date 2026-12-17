@@ -27,7 +27,7 @@ import { ApiError } from './api-error.ts'
 import { mockGrants } from './release-policy.ts'
 import { registerReleases } from './releases.ts'
 import { registerRecheck } from './thread-recheck.ts'
-import { registerThreads } from './threads.ts'
+import { registerThreads, threadContext } from './threads.ts'
 
 const taskInput = z.strictObject({
   projectId: z.string(),
@@ -287,6 +287,12 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       return store.change(id, async (task, p, owner, tx) => {
         if (task.actorId !== actor.actorId || p.id !== actor.projectId)
           throw new ApiError(403, '仅发起人可回应修订意见')
+        if (action === 'revisions' && task.workflow.chat) {
+          const { view } = await threadContext(store, tx, owner, task.workflow.chat.threadId, false)
+          const latest = view.candidates.at(-1)
+          if (latest && view.candidates.some((c) => c.runId === id) && latest.runId !== id)
+            throw new ApiError(409, '该版本已是历史记录，请补充说明申请复核，或在当前草稿上修改。')
+        }
         return respond(tx, task, p, owner, body)
       })
     })

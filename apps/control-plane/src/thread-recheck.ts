@@ -5,6 +5,9 @@ import { digest } from '../../../packages/shared/src/sign.ts'
 import { ApiError } from './api-error.ts'
 import type { Store } from './store.ts'
 import { latest, requireCurrent, transition } from './tasks.ts'
+import { mockGrants, workflows } from './release-policy.ts'
+import { rollbackTarget } from './release-rollback.ts'
+import { effectState, lockEnvironment } from './release-store.ts'
 import { threadContext } from './threads.ts'
 import { evaluateStep, reviewSubject, validGate } from './workflow.ts'
 
@@ -20,17 +23,39 @@ export function registerRecheck(
       .strictObject({ version: z.string(), candidateId: z.uuid() })
       .parse(req.body)
     return store.db.transaction(async (tx) => {
-      const { view, writeBlock } = await threadContext(store, tx, actor, id, true)
-      const current = view.candidates.at(-1)
+      const { view, writeBlock, owner } = await threadContext(store, tx, actor, id, true)
+      const current = view.candidates.find((c) => c.id === candidateId)
       if (
         writeBlock ||
         view.project === 'pr' ||
         version !== view.version ||
-        current?.id !== candidateId ||
-        current.patch?.exitCode !== 0
+        current?.patch?.exitCode !== 0
       )
         throw new ApiError(409, writeBlock ?? '请核对当前项目、候选及权限。')
 
+      // A rollback may depend on two earlier versions. Neither an arbitrary
+      // historical draft nor a release belonging to another thread qualifies.
+      if (current !== view.candidates.at(-1)) {
+        const scope = { projectId: owner.projectId, mode: view.project }
+        await lockEnvironment(tx, scope)
+        const { history, live } = await effectState(tx, scope, id)
+        const target = rollbackTarget(history, live)
+        if (
+          !mockGrants(owner).rollback ||
+          !live ||
+          !target ||
+          ![live, target].some(
+            (row) =>
+              row.threadId === id &&
+              row.data.workflowVersion === workflows[scope.mode].version &&
+              row.data.candidate.id === current.id &&
+              row.data.candidate.digest === current.digest &&
+              row.data.candidate.runId === current.runId &&
+              row.data.candidate.revisionId === current.revisionId,
+          )
+        )
+          throw new ApiError(409, '仅可复核当前草稿、线上版本和可回滚目标。')
+      }
       await store.changeIn(tx, current.runId, async (task, project, owner) => {
         requireCurrent(task, project, owner)
         const last = task.workflow.reviews?.at(-1)

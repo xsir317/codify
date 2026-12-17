@@ -19,9 +19,9 @@ async function start(
   assert.equal(created.statusCode, 201, created.body)
   const path = 'threads/' + created.json().id
   await env.run()
-  async function changeProfile(global: string) {
+  async function changeProfile(value: string, slot = 'global') {
     const { profile, version } = (await admin(profilePath)).json()
-    profile.values.global = global
+    profile.values[slot] = value
     const response = await admin(profilePath, { profile, version })
     assert.equal(response.statusCode, 200, response.body)
   }
@@ -109,4 +109,92 @@ test('不能复核已被替换或已失权的候选，也不能代替 PR 项目�
   const pr = await start(t, '修改按钮样式', 'pr')
   await pr.changeProfile('2')
   assert.equal((await pr.owner(pr.url, pr.input(await pr.view()))).statusCode, 409)
+})
+async function publish(env: Awaited<ReturnType<typeof start>>) {
+  for (const action of ['DEPLOY_TEST', 'PUBLISH'] as const) {
+    const { binding, reason } = (await env.release()).actions[action]
+    assert.ok(binding, reason)
+    const result = await env.owner(env.path + '/releases', {
+      action,
+      binding,
+      ...(action === 'PUBLISH' ? { confirmed: true } : {}),
+    })
+    assert.equal(result.statusCode, 200, result.body)
+  }
+}
+async function edit(env: Awaited<ReturnType<typeof start>>, text: string) {
+  const version = (await env.view()).version
+  const result = await env.owner(env.path + '/messages', {
+    version,
+    text,
+    clientMessageId: randomUUID(),
+  })
+  assert.equal(result.statusCode, 200, result.body)
+  await env.run()
+}
+test('回滚只能复核本对话当前线上和上一实际发布，不能改动未发布草稿或跨过中间版本', async (t) => {
+  const env = await start(t, '修改按钮样式')
+  await publish(env)
+  await edit(env, '修改活动文案')
+  await publish(env)
+  await edit(env, '只加上次更新时间')
+  await publish(env)
+  await edit(env, '再改一下小屏排版')
+  const before = await env.release()
+  assert.equal(before.actions.ROLLBACK.target, 2)
+  await env.changeProfile('500')
+  const request = async (index: number) => {
+    const view = await env.view()
+    return env.owner(env.url, { version: view.version, candidateId: view.candidates[index]!.id })
+  }
+  assert.equal((await request(0)).statusCode, 409)
+  assert.equal(
+    (await env.release()).actions.ROLLBACK.recheckCandidateId,
+    (await env.view()).candidates[2]!.id,
+  )
+  const live = await request(2)
+  assert.equal(live.statusCode, 200, live.body)
+  assert.equal(
+    (await env.release()).actions.ROLLBACK.recheckCandidateId,
+    (await env.view()).candidates[1]!.id,
+  )
+  const target = await request(1)
+  assert.equal(target.statusCode, 200, target.body)
+  const refreshed = target.json<ThreadView>()
+  assert.deepEqual(
+    refreshed.runs.map((r) => r.reviews.length),
+    [2, 3, 3, 2],
+  )
+  assert.equal(refreshed.candidates.at(-1)!.number, 4)
+  const after = await env.release()
+  assert.deepEqual(after.history, before.history)
+  assert.deepEqual(after.live, before.live)
+  assert.equal(after.actions.ROLLBACK.target, 2)
+  assert.ok(after.actions.ROLLBACK.binding)
+  assert.notEqual(after.actions.ROLLBACK.binding, before.actions.ROLLBACK.binding)
+})
+test('历史回滚目标重新评审后暂停，技术退回不能在旧轮次原地修订覆盖当前草稿', async (t) => {
+  const env = await start(t, '小范围活动')
+  await publish(env)
+  await edit(env, '缓存60秒')
+  await publish(env)
+  await edit(env, '刷新本地数据')
+  await env.changeProfile('50000', 'regional')
+  const first = await env.view()
+  const original = first.candidates[0]!
+  const blocked = await env.owner(env.url, { version: first.version, candidateId: original.id })
+  assert.equal(blocked.statusCode, 200, blocked.body)
+  assert.equal(blocked.json<ThreadView>().runs[0]!.status, 'PAUSED')
+  const alert = await openHold(await env.as('dave'), original.runId)
+  assert.equal((await alert.decide('REVISE')).statusCode, 200)
+  const run = (await env.view()).runs[0]!
+  const revised = await env.owner('tasks/' + original.runId + '/revisions', {
+    kind: 'local',
+    instruction: '刷新本地数据',
+    parentRevisionId: run.revisionId,
+    version: run.version,
+  })
+  assert.equal(revised.statusCode, 409, revised.body)
+  assert.equal((await env.view()).runs[0]!.status, 'AWAITING_REVISION')
+  assert.equal((await env.view()).candidates.at(-1)?.id, first.candidates.at(-1)?.id)
 })
