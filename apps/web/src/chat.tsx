@@ -3,7 +3,7 @@ import { ArrowUp, FileSearch, FolderGit2, History, Terminal } from 'lucide-react
 import { projectModes, type ProjectMode, type ThreadView } from '../../../packages/shared/src/threads.ts'
 import type { SessionInfo, TaskView } from '../../../packages/shared/src/views.ts'
 import { Timeline } from './detail.tsx'
-import { Mark, Status, date, message, request } from './ui.tsx'
+import { Mark, Status, Modal, date, message, request } from './ui.tsx'
 import './chat.css'
 
 export const projects: Record<ProjectMode, string> = {
@@ -88,12 +88,33 @@ export function Chat({ id, me, open }: ChatProps) {
   const [project, select] = useState<ProjectMode>('activity')
   const [text, write] = useState('')
   const [busy, wait] = useState(false)
+  const [confirm, ask] = useState<string>()
+  const [linking, link] = useState(false)
   const [error, fail] = useState('')
   const [offline, disconnect] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
   const pending = useRef<{ text: string; project: ProjectMode; clientMessageId: string }>(null)
   const path = 'threads/' + encodeURIComponent(id ?? '')
   const active = thread?.runs.find(running)
+  const closed = thread?.status === 'CLOSED'
+  async function finish(stop?: TaskView) {
+    if (busy) return
+    wait(true)
+    fail('')
+    try {
+      if (stop) {
+        await request('tasks/' + stop.id + '/cancel', {})
+      } else if (confirm) {
+        setThread(await request<ThreadView>(path + '/close', { version: confirm }))
+        write('')
+      }
+    } catch (e) {
+      fail(message(e))
+    } finally {
+      ask(undefined)
+      wait(false)
+    }
+  }
 
   useEffect(() => {
     if (!id || busy) return
@@ -133,12 +154,17 @@ export function Chat({ id, me, open }: ChatProps) {
     fail('')
     try {
       const body = { clientMessageId, text: value }
-      const result = thread
-        ? await request<ThreadView>(path + '/messages', { ...body, version: thread.version })
-        : await request<ThreadView>('threads', { ...body, project })
+      const result =
+        thread && !linking
+          ? await request<ThreadView>(path + '/messages', { ...body, version: thread.version })
+          : await request<ThreadView>('threads', {
+              ...body,
+              project: thread?.project ?? project,
+              sourceId: thread?.id,
+            })
       pending.current = null
       write('')
-      if (thread) setThread(result)
+      if (thread && !linking) setThread(result)
       else open('thread/' + result.id)
     } catch (e) {
       fail(message(e))
@@ -176,57 +202,124 @@ export function Chat({ id, me, open }: ChatProps) {
             <div>
               <small>
                 {projects[thread.project]} · #{thread.id.slice(0, 8)}
+                {thread.sourceId && (
+                  <>
+                    {' '}
+                    · <a href={'#thread/' + thread.sourceId}>查看原任务</a>
+                  </>
+                )}
               </small>
               <h1>
-                {thread.title}{' '}
-                <span className="badge purple">{thread.status === 'OPEN' ? '打开' : '已关闭'}</span>
+                <span title={thread.title}>{thread.title}</span>
+                <span className={'badge ' + (closed ? 'muted' : 'purple')}>
+                  {closed ? '已关闭' : '打开'}
+                </span>
               </h1>
             </div>
+            {!closed && (
+              <button
+                className="quiet"
+                title={thread.closeReason}
+                disabled={busy || !thread.canClose}
+                onClick={() => ask(thread.version)}
+              >
+                关闭任务
+              </button>
+            )}
+            {confirm && !closed && (
+              <Modal title="关闭任务" close={() => ask(undefined)}>
+                <p>
+                  关闭「{thread.title}」后，这段对话只能回看。已生效的交付、交接记录和技术限制都会保留。
+                </p>
+                {text.trim() && <p>未发送的草稿会丢失。</p>}
+                <div className="actions">
+                  <button className="secondary" onClick={() => ask(undefined)}>
+                    继续讨论
+                  </button>
+                  <button className="primary" disabled={busy} onClick={() => finish()}>
+                    确认关闭
+                  </button>
+                </div>
+              </Modal>
+            )}
           </header>
           <Messages thread={thread} />
         </>
       )}
       <div className="composer">
+        {closed && (
+          <div className="thread-action">
+            <small>
+              {linking
+                ? '首条消息将开启关联任务，重新核对权限与基线。'
+                : '任务已关闭。需要继续时，可以关联新对话。'}
+            </small>
+            <button className="secondary" onClick={() => link(!linking)}>
+              {linking ? '取消关联' : '关联新对话'}
+            </button>
+          </div>
+        )}
+        {!closed && thread?.closeReason && (
+          <div className="thread-action">
+            <small>{thread.closeReason}</small>
+            {active && active.status !== 'DELIVERING' && (
+              <button
+                className="secondary"
+                disabled={busy || active.stopping}
+                onClick={() => finish(active)}
+              >
+                {active.stopping ? '正在停止' : '停止本轮'}
+              </button>
+            )}
+          </div>
+        )}
         {error && (
           <p role="alert" className="error">
             {error}
           </p>
         )}
-        <form
-          className="editor"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void send()
-          }}
-        >
-          <textarea
-            aria-label="消息"
-            ref={input}
-            value={text}
-            maxLength={1000}
-            onChange={(e) => write(e.target.value)}
-            readOnly={busy}
-            placeholder={thread ? '继续讨论或安排下一步…' : '例如，活动页的库存为什么更新得慢？'}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-                e.preventDefault()
-                void send()
-              }
+        {(!closed || linking) && (
+          <form
+            className="editor"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void send()
             }}
-          />
-          <div className="editor-bottom">
-            <div className="engine">
-              <Terminal size={16} />
-              <b>OpenCode</b>
-              <span>模拟</span>
+          >
+            <textarea
+              aria-label="消息"
+              ref={input}
+              value={text}
+              maxLength={1000}
+              onChange={(e) => write(e.target.value)}
+              readOnly={busy}
+              placeholder={thread ? '继续讨论或安排下一步…' : '例如，活动页的库存为什么更新得慢？'}
+              onKeyDown={(e) => {
+                if (
+                  e.key === 'Enter' &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing &&
+                  e.keyCode !== 229
+                ) {
+                  e.preventDefault()
+                  void send()
+                }
+              }}
+            />
+            <div className="editor-bottom">
+              <div className="engine">
+                <Terminal size={16} />
+                <b>OpenCode</b>
+                <span>模拟</span>
+              </div>
+              <small>{active ? '本轮结束后可以发送' : 'Shift + Enter 换行'}</small>
+              <button className="primary" aria-label="发送" disabled={!!active || busy || !text.trim()}>
+                {busy ? '发送中' : '发送'}
+                <ArrowUp size={16} />
+              </button>
             </div>
-            <small>{active ? '本轮结束后可以发送' : 'Shift + Enter 换行'}</small>
-            <button className="primary" aria-label="发送" disabled={!!active || busy || !text.trim()}>
-              {busy ? '发送中' : '发送'}
-              <ArrowUp size={16} />
-            </button>
-          </div>
-        </form>
+          </form>
+        )}
         {!thread && (
           <>
             <div className="scope-bar">

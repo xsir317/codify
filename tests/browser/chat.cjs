@@ -19,6 +19,16 @@ async function run(browser, width) {
   page.setDefaultTimeout(15000)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const input = page.getByRole('textbox', { name: '消息' })
+  const navigate = async (name) => {
+    if (width < 801) await button('切换侧栏').click()
+    await button(name).click()
+  }
+  const close = async () => {
+    await button('关闭任务').click()
+    await button('确认关闭').click()
+    await button('关联新对话').waitFor()
+    assert.equal(await input.count(), 0)
+  }
   const shot = async (name) => {
     assert.ok(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -69,6 +79,30 @@ async function run(browser, width) {
     assert.equal(await page.locator('.answer').count(), 2)
     assert.equal(await page.locator('.diff,.delivery').count(), 0)
     await shot('readonly')
+    if (!modes.includes('readonly')) {
+      const id = url.split('/').at(-1)
+      await navigate('我的任务')
+      await page
+        .locator('main .task-row')
+        .filter({ hasText: id.slice(0, 8) })
+        .click()
+      await page.waitForURL(url)
+      await send('这会影响实际下单吗？')
+      await page.locator('.answer').filter({ hasText: /后端/ }).waitFor()
+      await close()
+      await navigate('我的任务')
+      await button('已关闭').click()
+      await page
+        .locator('main .task-row')
+        .filter({ hasText: id.slice(0, 8) })
+        .click()
+      await button('关联新对话').click()
+      await send('下单时是否校验？')
+      await page.getByRole('link', { name: '查看原任务' }).waitFor()
+      assert.notEqual(page.url(), url)
+      await close()
+      await shot('closed')
+    }
   }
   assert.deepEqual(failures, [])
   await page.close()

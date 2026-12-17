@@ -9,6 +9,8 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   MessagesSquare,
+  MessageCircle,
+  Archive,
   Eye,
   Box,
   ClipboardCheck,
@@ -36,35 +38,47 @@ import { Avatar, Mark, Modal, Status, Tick, date, message, request } from './ui.
 import { Compose } from './compose.tsx'
 import { Detail } from './detail.tsx'
 import './styles.css'
-import { Chat } from './chat.tsx'
+import { Chat, projects } from './chat.tsx'
+import type { ThreadSummary } from '../../../packages/shared/src/threads.ts'
 
 type Dialog = 'member' | 'permission' | 'project' | null
 
 function TaskList({
+  legacy = false,
   tasks,
   compact,
   open,
   more,
 }: {
-  tasks: TaskSummary[]
+  legacy?: boolean
+  tasks: TaskSummary[] | ThreadSummary[]
   compact: boolean
   open: (id: string) => void
   more: () => void
 }) {
   const [filter, setFilter] = useState('')
   const [active, setActive] = useState(false)
+  const [project, select] = useState('')
   const shown = compact
     ? tasks.slice(0, 4)
     : tasks.filter(
         (item) =>
-          (!active || !terminal(item.status)) &&
+          ('project' in item
+            ? (!project || item.project === project) && item.status === (active ? 'CLOSED' : 'OPEN')
+            : !active || !terminal(item.status)) &&
           (item.title + ' ' + item.id).toLowerCase().includes(filter.toLowerCase()),
       )
   return (
     <section className="task-list">
       <div className="section-title">
-        {compact ? <h2>最近任务</h2> : <h1>我的任务</h1>}
+        {compact ? <h2>最近执行</h2> : <h1>{legacy ? '演示记录' : '我的任务'}</h1>}
         {!compact && <span className="count">{shown.length}</span>}
+        {!compact && (
+          <button className="quiet more" onClick={more}>
+            {legacy ? '我的对话' : '演示记录'}
+            <ChevronRight size={14} />
+          </button>
+        )}
         {compact && tasks.length > 0 && (
           <button className="quiet more" onClick={more}>
             查看全部
@@ -82,9 +96,28 @@ function TaskList({
               onChange={(e) => setFilter(e.target.value)}
             />
           </label>
-          <button aria-pressed={active} onClick={() => setActive(!active)}>
-            仅未完成
-          </button>
+          {legacy ? (
+            <button aria-pressed={active} onClick={() => setActive(!active)}>
+              仅未完成
+            </button>
+          ) : (
+            <>
+              <select aria-label="筛选项目" value={project} onChange={(e) => select(e.target.value)}>
+                <option value="">所有项目</option>
+                {Object.entries(projects).map(([key, title]) => (
+                  <option value={key} key={key}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+              <button aria-pressed={!active} onClick={() => setActive(false)}>
+                打开
+              </button>
+              <button aria-pressed={active} onClick={() => setActive(true)}>
+                已关闭
+              </button>
+            </>
+          )}
         </div>
       )}
       {shown.length === 0 ? (
@@ -97,14 +130,23 @@ function TaskList({
           {shown.map((task) => (
             <button className="task-row" key={task.id} onClick={() => open(task.id)}>
               <span className="row-icon">
-                <FileSearch size={18} />
+                {'project' in task ? <MessageCircle size={18} /> : <FileSearch size={18} />}
               </span>
               <span className="row-label">
                 <b>{task.title}</b>
-                <code>#{task.id.slice(0, 8)}</code>
+                <small>
+                  {'project' in task && projects[task.project] + ' · '}
+                  <code>#{task.id.slice(0, 8)}</code>
+                </small>
               </span>
-              <Status value={task.status} />
-              <time>{date(task.createdAt)}</time>
+              {'project' in task ? (
+                <span className={'badge ' + (task.status === 'CLOSED' ? 'muted' : 'purple')}>
+                  {task.status === 'CLOSED' ? '已关闭' : '打开'}
+                </span>
+              ) : (
+                <Status value={task.status} />
+              )}
+              <time>{date('project' in task ? task.updatedAt : task.createdAt)}</time>
               <ChevronRight size={15} />
             </button>
           ))}
@@ -128,6 +170,7 @@ function Workspace({
   const [collapsed, setCollapsed] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [tasks, setTasks] = useState<TaskSummary[]>([])
+  const [threads, setThreads] = useState<ThreadSummary[]>([])
   const [task, setTask] = useState<TaskView | null>(null)
   const [online, setOnline] = useState(me.online)
   const [error, setError] = useState('')
@@ -176,12 +219,21 @@ function Workspace({
   useEffect(() => {
     const abort = new AbortController()
     const { signal } = abort
-    const refresh = () =>
-      request<TaskSummary[]>('tasks', undefined, signal)
-        .then(setTasks)
-        .catch((e) => {
-          if (!signal.aborted) setError(message(e))
-        })
+    const refresh = async () => {
+      try {
+        const rows = await request<ThreadSummary[]>('threads', undefined, signal)
+        if (signal.aborted) return
+        setThreads(rows)
+        if (route === 'demo' || route === 'history' || detail)
+          setTasks(await request<TaskSummary[]>('tasks', undefined, signal))
+      } catch (e) {
+        if (!signal.aborted) {
+          setThreads([])
+          setTasks([])
+          setError(message(e))
+        }
+      }
+    }
     const health = async () => {
       try {
         const profile = await request<SessionInfo>('me', undefined, signal)
@@ -262,7 +314,7 @@ function Workspace({
           </button>
         </div>
         <div className="nav">
-          <button className="primary new-task" onClick={() => open('new')}>
+          <button className="primary new-task" aria-label="新对话" onClick={() => open('new')}>
             <Plus size={18} />
             新对话<kbd>N</kbd>
           </button>
@@ -314,18 +366,23 @@ function Workspace({
         </div>
         <section className="recents">
           <h4>最近任务</h4>
-          {tasks.slice(0, 6).map((item) => (
+          {threads.slice(0, 7).map((item) => (
             <button
-              className={item.id === detail ? 'selected' : ''}
-              onClick={() => openTask(item.id)}
+              className={item.id === thread ? 'selected' : ''}
+              onClick={() => open('thread/' + item.id)}
+              title={projects[item.project] + ' · ' + item.title}
               key={item.id}
             >
-              <Status value={item.status} compact />
+              {item.status === 'OPEN' ? (
+                <MessageCircle size={15} />
+              ) : (
+                <Archive size={15} aria-label="已关闭" />
+              )}
               <span>{item.title}</span>
               <code>{item.id.slice(0, 4)}</code>
             </button>
           ))}
-          {!tasks.length && <small>还没有任务</small>}
+          {!threads.length && <small>还没有对话</small>}
         </section>
         <button className="account" aria-label="切换演示身份" onClick={() => setModal('member')}>
           <Avatar id={me.actorId} name={me.name} />
@@ -393,14 +450,22 @@ function Workspace({
             ) : (
               !error && <p className="loading">正在读取任务…</p>
             )
-          ) : route === 'demo' || route === 'tasks' ? (
+          ) : route === 'tasks' ? (
+            <TaskList
+              compact={false}
+              tasks={threads}
+              open={(id) => open('thread/' + id)}
+              more={() => open('history')}
+            />
+          ) : route === 'demo' || route === 'history' ? (
             <>
-              {route !== 'tasks' && <Compose me={me} onCreate={openTask} permissions={permission} />}
+              {route === 'demo' && <Compose me={me} onCreate={openTask} permissions={permission} />}
               <TaskList
-                compact={route !== 'tasks'}
+                legacy
+                compact={route === 'demo'}
                 tasks={tasks}
                 open={openTask}
-                more={() => open('tasks')}
+                more={() => open(route === 'demo' ? 'history' : 'tasks')}
               />
             </>
           ) : (

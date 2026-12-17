@@ -149,3 +149,52 @@ main.workbench {
     width: 100%;
   }
 }
+.chat-header > div,
+.chat-header h1 > span:first-child {
+  min-width: 0;
+}
+.chat-header h1 > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-header > button {
+  flex: none;
+}
+.chat-header a {
+  color: var(--accent);
+}
+.filter select {
+  background: white;
+  border: 1px solid var(--line);
+  padding: 7px 9px;
+  border-radius: 7px;
+  margin-left: auto;
+  font-size: 13px;
+}
+.task-row .row-label {
+  flex-direction: column;
+  align-items: start;
+  gap: 0;
+}
+.task-row .row-label b {
+  max-width: 100%;
+}
+.recents {
+  grid-template-columns: minmax(0, 1fr);
+}
+.thread-action {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin: 5px 0 10px;
+}
+@media (max-width: 720px) {
+  .filter label {
+    width: 100%;
+  }
+  .filter select {
+    margin: 0 auto 0 0;
+  }
+}
