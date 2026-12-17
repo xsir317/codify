@@ -180,6 +180,8 @@ function chatBinding(task: Task) {
   return {
     threadId,
     chatProject: chat.project,
+    ...(chat.agentSessionRef && { agentSessionRef: chat.agentSessionRef }),
+    ...(chat.registeredBase && { registeredBase: chat.registeredBase }),
     ...(parent ? { parentCandidate: { id: parent.id, digest: parent.digest } } : {}),
   }
 }
@@ -190,7 +192,7 @@ export function requireCurrent(task: Task, project: Project, role: Role) {
     project.id !== task.projectId ||
     !role.canCreate ||
     rev.policyVersion !== policyVersion(project, role) ||
-    rev.baseCommitSha !== project.baseCommitSha
+    (task.workflow.chat?.registeredBase ?? rev.baseCommitSha) !== project.baseCommitSha
   )
     throw new Error('主体、权限或基线已变化')
   const parent = task.workflow.chat?.parent

@@ -3,7 +3,13 @@ import type { TaskView } from './views.ts'
 
 export const projectModes = ['activity', 'brand', 'pr'] as const
 export type ProjectMode = (typeof projectModes)[number]
+export interface AgentSessionView {
+  status: 'ACTIVE' | 'DORMANT' | 'EXPIRED'
+  expiresAt: string
+  expiring: boolean
+}
 export interface ThreadSummary {
+  session?: AgentSessionView
   id: string
   project: ProjectMode
   title: string

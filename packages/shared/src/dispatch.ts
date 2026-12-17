@@ -9,6 +9,8 @@ export interface Target {
   taskId: string
   threadId?: string
   chatProject?: ProjectMode
+  agentSessionRef?: string
+  registeredBase?: string
   parentCandidate?: { id: string; digest: string }
   revisionId: string
   attemptId: string

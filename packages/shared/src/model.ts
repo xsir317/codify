@@ -71,6 +71,8 @@ export interface Workflow {
   archived?: boolean
   chat?: {
     threadId: string
+    agentSessionRef?: string
+    registeredBase?: string
     project: ProjectMode
     parent?: { id: string; digest: string; changes: Change[] }
   }
