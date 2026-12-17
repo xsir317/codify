@@ -13,6 +13,7 @@ export function carryRestrictions(input: Restriction[]) {
   return [...result.values()]
 }
 export interface ThreadState {
+  testQueries?: Record<string, import('./test-data.ts').TestQueryRef>
   integratedCandidate?: string
   dependency?: import('../../../packages/shared/src/dependencies.ts').DependencyInstallation
   conflict?: { messageId: string; sha: string; binding: string; stale?: boolean }

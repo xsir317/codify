@@ -31,6 +31,7 @@ import { registerRecheck } from './thread-recheck.ts'
 import { registerThreads, threadContext, type RunnerAccess } from './threads.ts'
 import { registerSuggestions } from './dependency-flow.ts'
 import { registerProjectSetup } from './project-setup.ts'
+import { registerTestData } from './test-data.ts'
 import { activeSetup } from '../../../packages/shared/src/project-setup.ts'
 import { environmentCurrent } from './setup-check.ts'
 
@@ -82,6 +83,7 @@ export function createApi(
   })
   registerThreads(app, store, member, { online, resolveMain, syncMain })
   registerProjectSetup(app, store, member)
+  registerTestData(app, store, member)
   registerSuggestions(app, store, member)
   registerRecheck(app, store, member)
   registerReleases(app, store, member)

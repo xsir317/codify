@@ -47,6 +47,7 @@ const examples = [
   '只加上次更新时间，别改频率',
   '修改按钮样式',
   '检查开发环境',
+  '排查测试账号活动资格',
   '导出多工作表 Excel',
 ]
 const running = (run: TaskView) =>

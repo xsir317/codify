@@ -27,6 +27,7 @@ import { createTask } from './tasks.ts'
 import { projectTask } from './views.ts'
 import { planSync, settleBaseline, describeMain, type SyncMain } from './thread-sync.ts'
 import { dependencyMessage } from './dependency-flow.ts'
+import { testDataMessage, describeTestData } from './test-data.ts'
 import { activeSetup } from '../../../packages/shared/src/project-setup.ts'
 import { environmentCurrent } from './setup-check.ts'
 
@@ -162,6 +163,7 @@ export async function threadContext(
     closeReason: closeReason || undefined,
   }
   describeMain(state, view, owner)
+  await describeTestData(tx, state, view, owner)
   return { view, tasks, owner, project, state, writeBlock, executionBarrier, working }
 }
 
@@ -190,6 +192,7 @@ async function send(
     : undefined
   const special =
     sync ??
+    (await testDataMessage(tx, ctx, body.text, body.clientMessageId)) ??
     (await dependencyMessage(tx, {
       id,
       state,
