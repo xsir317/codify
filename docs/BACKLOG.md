@@ -58,7 +58,9 @@
 
 **环境与依赖建议（待实现）。** 按[提示词草案](specs/03-ADAPTER-AND-RUNNER.md#15-环境与依赖改进建议)试跑建议上报，在项目控制台汇总给技术负责人。验证可写目录中的环境定义、依赖清单和锁文件保护，按 [CFG-06、CFG-07](specs/05-ACCEPTANCE-CRITERIA.md#项目接入配置)验收。首轮无需单独建设 MCP 服务。
 
-**新增依赖（待验证）。** 复用 M3 的协作请求，按 [CFG-08](specs/05-ACCEPTANCE-CRITERIA.md#项目接入配置)验证[技术负责人决定、维护人员落实和原任务继续](specs/04-UI-AND-WORKFLOWS.md#33-新功能需要引入依赖)。试点时核对已有未交付改动的任务如何接入新基线，暂不设计自动合并。
+**开发中同步主干（待实现）。** 用本机 Git 和模拟引擎验证[原任务查看并同步主干](specs/04-UI-AND-WORKFLOWS.md#25-开发中同步主干)，按 [SYNC-01、SYNC-02](specs/05-ACCEPTANCE-CRITERIA.md#开发中同步主干)核对保留改动、冲突处理和重新提测。
+
+**新增依赖（待验证）。** 复用 M3 的协作请求，按 [CFG-08](specs/05-ACCEPTANCE-CRITERIA.md#项目接入配置)验证[技术负责人决定、维护人员落实和原任务继续](specs/04-UI-AND-WORKFLOWS.md#33-新功能需要引入依赖)。原任务同步主干、获取生效配置、安装并验证项目已确定的依赖。
 
 **工作会话与主干恢复。** [SESSION-01 至 SESSION-08](specs/05-ACCEPTANCE-CRITERIA.md#工作-agent-原生会话)分别记录本机规则验证与真实引擎实测。
 
