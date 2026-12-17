@@ -145,7 +145,13 @@ test('Docker 双击样本实测两次请求，修复后仅发一次，回归继�
     ],
   )
   assert.match(fixed.verification![2]!.detail, /重试/)
-  assert.equal(fixed.incremental![0]?.path, 'activity/page/click.mjs')
+  assert.match(fixed.verification![0]!.detail, /自编用例.*3 次/)
+  assert.match(fixed.verification![1]!.detail, /自编用例.*1 次/)
+  assert.match(fixed.verification![2]!.detail, /自测回归/)
+  assert.deepEqual(
+    fixed.incremental!.map((change) => change.path),
+    ['activity/page/click.mjs'],
+  )
   assert.deepEqual(preview(fixed.changes), { title: '冬日活动', accent: true, dedupe: true })
   const repeat = await edit('dedupe', fixed.changes)
   assert.deepEqual(repeat.incremental, [])
