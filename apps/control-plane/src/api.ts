@@ -320,9 +320,15 @@ export function createApi(
         if (task.actorId !== actor.actorId || p.id !== actor.projectId)
           throw new ApiError(403, '仅发起人可回应修订意见')
         if (action === 'revisions' && task.workflow.chat) {
-          const { view } = await threadContext(store, tx, owner, task.workflow.chat.threadId, false)
+          const { view, allCandidates } = await threadContext(
+            store,
+            tx,
+            owner,
+            task.workflow.chat.threadId,
+            false,
+          )
           const latest = view.candidates.at(-1)
-          if (latest && view.candidates.some((c) => c.runId === id) && latest.runId !== id)
+          if (latest && allCandidates.some((c) => c.runId === id) && latest.runId !== id)
             throw new ApiError(409, '该版本已是历史记录，请补充说明申请复核，或在当前草稿上修改。')
         }
         return respond(tx, task, p, owner, body)

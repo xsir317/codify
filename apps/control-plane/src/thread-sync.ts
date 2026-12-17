@@ -37,11 +37,17 @@ export function settleBaseline(state: ThreadState, tasks: Task[], view: Pick<Thr
     else delete state.baseline
     if (pending.dependency) state.dependency = pending.dependency
     else delete state.dependency
+    if (pending.previousConflict) state.conflict = pending.previousConflict
     delete state.pendingBaseline
   }
 }
 
-export function describeMain(state: ThreadState, view: ThreadView, role: Role) {
+export function describeMain(
+  state: ThreadState,
+  view: ThreadView,
+  role: Role,
+  allCandidates: ThreadView['candidates'],
+) {
   if (!state.mainUpdates) return
   const scope = diagnosisScope(role)
   for (const turn of view.turns) {
@@ -51,7 +57,7 @@ export function describeMain(state: ThreadState, view: ThreadView, role: Role) {
       readable(scope, p),
     )
     if (turn.runId) {
-      const version = view.candidates.find((v) => v.runId === turn.runId)
+      const version = allCandidates.find((v) => v.runId === turn.runId)
       const run = view.runs.find((r) => r.id === turn.runId)
       if (!version?.patch) {
         if (['FAILED', 'CANCELLED', 'BLOCKED'].includes(run?.status ?? ''))
@@ -73,6 +79,7 @@ export function describeMain(state: ThreadState, view: ThreadView, role: Role) {
     }
     if (
       state.conflict?.messageId === turn.clientMessageId &&
+      !state.conflict.deferred &&
       view.status === 'OPEN' &&
       view.session?.status !== 'EXPIRED'
     ) {
@@ -101,8 +108,8 @@ export async function planSync(
   if (intent !== 'inspect' && ctx.executionBarrier) return { reply: ctx.executionBarrier }
   if (intent === 'defer') {
     if (!state.conflict) return { reply: '没有待处理的合并冲突。' }
-    delete state.conflict
-    return { reply: '已暂缓合并，保留原版本。需要继续时请重新同步主干。' }
+    state.conflict = { ...state.conflict, stale: true, deferred: true }
+    return { reply: '已暂缓合并，保留原版本。交付仍暂停，需要继续时请重新同步主干。' }
   }
   if (state.baseline && state.baseline.registeredBase !== project.baseCommitSha)
     throw new ApiError(409, '项目登记的基线已变化，请重新核对。')
@@ -169,6 +176,7 @@ export async function planSync(
         : '无法确定双方意图，已暂停同步并保留原版本。请调整需求或请技术人员核对，再重新同步。',
     }
   }
+  const previousConflict = state.conflict
   delete state.conflict
   const previous = state.baseline
   const dependency = state.dependency
@@ -187,7 +195,10 @@ export async function planSync(
   if (!result.changes.length) {
     state.integratedCandidate = candidate.id
     return {
-      reply: '已同步主干。主干已包含本任务的全部改动，无需重复交付。原版本可回看，可在此继续开发。',
+      reply:
+        decision?.choice === 'main'
+          ? '冲突处已采用主干方案，当前没有待交付的改动。原版本可回看，可在此继续开发。'
+          : '已同步主干。主干已包含本任务的全部改动，无需重复交付。原版本可回看，可在此继续开发。',
     }
   }
 
@@ -201,6 +212,7 @@ export async function planSync(
   state.pendingBaseline = {
     runId: '',
     ...(previous ? { previous } : {}),
+    ...(previousConflict ? { previousConflict: { ...previousConflict, stale: true } } : {}),
     ...(dependency ? { dependency } : {}),
   }
   return { kind: work.kind, parent, syncFrom: base, unchanged: !result.contentChanged }

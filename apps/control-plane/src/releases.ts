@@ -81,7 +81,7 @@ async function evaluate(store: Store, tx: Transaction, ctx: Context) {
   // publish approval is never a substitute for this pair.
   let recheckCandidateId: string | undefined
   async function checkVersion(row: Delivery) {
-    const version = view.candidates.find(
+    const version = ctx.allCandidates.find(
       (c) => c.id === row.data.candidate.id && c.digest === row.data.candidate.digest,
     )
     if (!version || block) return
@@ -213,7 +213,7 @@ function readTestPage(
   const { test } = env
   if (!test || test.id !== deliveryId || test.status !== 'SUCCEEDED' || test.threadId !== ctx.view.id)
     throw new ApiError(409, '共享测试环境已变化，请重新提交测试。')
-  const candidate = ctx.view.candidates.find(
+  const candidate = ctx.allCandidates.find(
     (c) => c.id === test.data.candidate.id && c.digest === test.data.candidate.digest,
   )
   if (!candidate?.patch || candidate.patch.exitCode !== 0)

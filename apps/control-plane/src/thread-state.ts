@@ -16,7 +16,7 @@ export interface ThreadState {
   testQueries?: Record<string, import('./test-data.ts').TestQueryRef>
   integratedCandidate?: string
   dependency?: import('../../../packages/shared/src/dependencies.ts').DependencyInstallation
-  conflict?: { messageId: string; sha: string; binding: string; stale?: boolean }
+  conflict?: { messageId: string; sha: string; binding: string; stale?: boolean; deferred?: boolean }
   mainUpdates?: Record<
     string,
     {
@@ -30,6 +30,7 @@ export interface ThreadState {
   pendingBaseline?: {
     runId: string
     previous?: ThreadState['baseline']
+    previousConflict?: ThreadState['conflict']
     dependency?: ThreadState['dependency']
   }
   freshMain?: true

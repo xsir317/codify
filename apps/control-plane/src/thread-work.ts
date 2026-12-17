@@ -11,6 +11,7 @@ import type { interpret } from './chat-input.ts'
 // Keep numbering stable on revocation but only project currently visible bytes.
 export function candidatesFor(tasks: Task[], runs: TaskView[]) {
   const list: CandidateView[] = []
+  const allCandidates: CandidateView[] = []
   for (const [i, task] of tasks.entries()) {
     const run = runs[i]!
     for (const a of task.attempts) {
@@ -29,7 +30,9 @@ export function candidatesFor(tasks: Task[], runs: TaskView[]) {
           ? run.patch
           : run.history.find((h) => h.id === a.revisionId)?.patch) ?? null
       if (a.packet.manifest.syncFrom && task.workflow.chat?.unchanged) list.pop()
-      list.push({
+      // A baseline refresh can reuse a version number. Receipts still refer
+      // to the exact earlier attempt, under the viewer's current permissions.
+      const candidate = {
         id: a.id,
         number: list.length + 1,
         revisionId: a.revisionId,
@@ -39,10 +42,12 @@ export function candidatesFor(tasks: Task[], runs: TaskView[]) {
         patch,
         preview: patch ? preview(patch.changes) : null,
         delta: patch?.incremental ?? patch?.changes ?? [],
-      })
+      }
+      list.push(candidate)
+      allCandidates.push(candidate)
     }
   }
-  return list
+  return { candidates: list, allCandidates }
 }
 
 type WorkPlan =

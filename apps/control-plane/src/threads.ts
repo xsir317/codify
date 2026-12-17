@@ -82,7 +82,7 @@ export async function threadContext(
   const owner = await store.getRole(row.projectId, row.actorId, tx)
   if (!project || !owner?.active) throw new ApiError(403, '访问权限已变化')
   const runs = tasks.map((task) => projectTask(task, owner))
-  const candidates = candidatesFor(tasks, runs)
+  const { candidates, allCandidates } = candidatesFor(tasks, runs)
   settleBaseline(state, tasks, { candidates })
   const setup = activeSetup(project)
   const pending = await releasePending(tx, id)
@@ -102,7 +102,7 @@ export async function threadContext(
     executionBarrier ??
     (state.conflict ? '主干合并冲突尚未解决，请先处理。' : undefined) ??
     dependencyBlock ??
-    (integrated ? '主干已包含当前版本，无需重复交付。' : undefined)
+    (integrated ? '当前没有待交付的改动。' : undefined)
   for (const [index, run] of runs.entries()) {
     if (!environmentCurrent(tasks[index]!, project)) {
       run.canDeliver = false
@@ -129,7 +129,7 @@ export async function threadContext(
       run.canDeliver = false
     }
   }
-  const answers = new Map(runs.map((run) => [run.id, runAnswer(run, candidates)]))
+  const answers = new Map(runs.map((run) => [run.id, runAnswer(run, allCandidates)]))
   const version = digest({
     id,
     state,
@@ -162,9 +162,9 @@ export async function threadContext(
     canClose: state.status === 'OPEN' && !closeReason,
     closeReason: closeReason || undefined,
   }
-  describeMain(state, view, owner)
-  await describeTestData(tx, state, view, owner)
-  return { view, tasks, owner, project, state, writeBlock, executionBarrier, working }
+  describeMain(state, view, owner, allCandidates)
+  await describeTestData(tx, state, view, owner, allCandidates)
+  return { view, allCandidates, tasks, owner, project, state, writeBlock, executionBarrier, working }
 }
 
 async function send(

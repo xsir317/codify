@@ -23,8 +23,14 @@ export function registerRecheck(
       .strictObject({ version: z.string(), candidateId: z.uuid() })
       .parse(req.body)
     return store.db.transaction(async (tx) => {
-      const { view, writeBlock, owner, project } = await threadContext(store, tx, actor, id, true)
-      const current = view.candidates.find((c) => c.id === candidateId)
+      const { view, allCandidates, writeBlock, owner, project } = await threadContext(
+        store,
+        tx,
+        actor,
+        id,
+        true,
+      )
+      const current = allCandidates.find((c) => c.id === candidateId)
       if (
         writeBlock ||
         view.project === 'pr' ||

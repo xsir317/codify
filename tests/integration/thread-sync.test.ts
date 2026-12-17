@@ -85,9 +85,71 @@ test('SYNC-04 计价方案冲突必须由人明确选择，主干推进使旧选
   assert.match(updated.turns.at(-1)!.answer, /90%/)
   const result = await env.send('冲突处采用主干方案')
   assert.equal(result.baseline, head)
+  assert.match(result.turns.at(-1)!.answer, /采用主干方案/)
+  assert.doesNotMatch(result.turns.at(-1)!.answer, /包含本任务的全部改动/)
   assert.equal(result.integrated, true)
   assert.equal(result.conflict, undefined)
   assert.equal((await env.send('冲突处保留本任务方案')).runs.length, 1)
+})
+
+test('只变基线不生成空版本，原提测链接、回滚证据仍能按原候选核对', async (t) => {
+  const env = await demo(t)
+  const url = env.path + '/releases'
+  const release = async (action: 'DEPLOY_TEST' | 'PUBLISH' | 'ROLLBACK') => {
+    const view = (await env.call(url)).json<ReleaseView>()
+    const option = view.actions[action]
+    assert.ok(option.binding, option.reason)
+    const result = await env.call(url, {
+      action,
+      binding: option.binding,
+      ...(action !== 'DEPLOY_TEST' ? { confirmed: true } : {}),
+    })
+    assert.equal(result.statusCode, 200, result.body)
+    return result.json<ReleaseView>()
+  }
+  const first = await release('DEPLOY_TEST')
+  await release('PUBLISH')
+  const writer = join(env.runner.state, 'maintainer')
+  textGit(writer, 'commit', '--allow-empty', '-m', 'no tree changes')
+  textGit(writer, 'push', 'origin', 'main')
+  await env.send('同步主干')
+  await env.run()
+  assert.equal((await env.read()).candidates.length, 1)
+  assert.equal((await env.call(url + '/' + first.test.deliveryId + '/test')).statusCode, 200)
+  await env.send('把标签改成上次获取库存')
+  await env.run()
+  await release('DEPLOY_TEST')
+  assert.equal((await release('PUBLISH')).live.number, 2)
+  assert.equal((await release('ROLLBACK')).live.number, 1)
+})
+
+test('暂缓合并后原版本仍不可交付，可以重新同步并决定', async (t) => {
+  const env = await demo(t, 'activity', '修改按钮样式')
+  const head = env.advance('button { color: red; }\n')
+  assert.ok((await env.send('同步主干')).conflict)
+  assert.equal((await env.send('暂缓合并')).conflict, undefined)
+  const releases = (await env.call(env.path + '/releases')).json<ReleaseView>()
+  assert.equal(releases.actions.DEPLOY_TEST.binding, undefined)
+  assert.ok((await env.send('同步主干')).conflict)
+  await env.send('冲突处保留本任务方案')
+  await env.run()
+  assert.equal((await env.read()).baseline, head)
+})
+
+test('用户选择后检查失败，恢复冲突并要求重新核对主干', async (t) => {
+  const env = await demo(t, 'activity', '修改按钮样式')
+  env.advance('button { color: red; }\n')
+  publishFile(env, 'activity/page/index.html', '<main></main>')
+  assert.ok((await env.send('同步主干')).conflict?.selectable)
+  await env.send('冲突处保留本任务方案')
+  await env.run()
+  const failed = await env.read()
+  assert.equal(failed.runs.at(-1)?.status, 'FAILED')
+  assert.equal(failed.conflict?.selectable, false)
+  assert.equal(
+    (await env.call(env.path + '/releases')).json<ReleaseView>().actions.DEPLOY_TEST.binding,
+    undefined,
+  )
 })
 
 test('选择主干颜色仍保留本任务其他样式和主干新增的属性，重新检查', async (t) => {
