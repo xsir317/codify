@@ -60,6 +60,7 @@ export async function callAgent(
   online: boolean,
   mode: 'discuss' | 'read' | 'edit' | 'reserve',
   reply?: string,
+  page?: string,
 ) {
   const { modelId, effortId, engine, settingsVersion } = options
   const selected = { engine, modelId, ...(effortId ? { effortId } : {}) }
@@ -101,6 +102,7 @@ export async function callAgent(
   )
   if (mode === 'reserve') return { session, request }
   const run = workAdapter(engine).send({
+    page,
     requestId,
     agentSessionRef: session.bindingId,
     options,
@@ -148,23 +150,31 @@ export async function describeAgent(
     const { run, queued } = record
     const result = workAdapter(run.engine).inspect(run, now)
     const task = turn.runId ? view.runs.find((t) => t.id === turn.runId) : undefined
-    const status: AgentTurnView['status'] = task
-      ? activeStatuses.includes(task.status)
+    const status: AgentTurnView['status'] =
+      run.external && result.status === 'running'
         ? 'running'
-        : task.status === 'CANCELLED'
-          ? 'cancelled'
-          : task.status === 'FAILED' || task.status === 'BLOCKED'
-            ? 'failed'
-            : 'completed'
-      : result.status
+        : task
+          ? activeStatuses.includes(task.status)
+            ? 'running'
+            : task.status === 'CANCELLED'
+              ? 'cancelled'
+              : task.status === 'FAILED' || task.status === 'BLOCKED'
+                ? 'failed'
+                : 'completed'
+          : result.status
     const permitted = record.roleVersion === owner.version && owner.canCreate
     const attachments = record.fileIds?.flatMap((id) => available.get(id) ?? [])
     const artifact = record.artifactId ? available.get(record.artifactId) : undefined
     if (!task) {
       turn.answer =
-        !permitted && (record.fileIds || record.artifactId) ? '原材料已不可见。' : result.text
+        !permitted && (run.external || record.fileIds || record.artifactId)
+          ? '原材料已不可见。'
+          : result.text
     }
+    if (task && run.external && permitted && run.output && status === 'completed')
+      turn.answer = run.output + ' ' + turn.answer
     turn.agent = {
+      ...(run.external ? { external: true } : {}),
       requestId: run.requestId,
       status,
       modelId: run.modelId,

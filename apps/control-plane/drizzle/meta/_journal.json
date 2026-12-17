@@ -99,6 +99,13 @@
       "when": 1797436800013,
       "tag": "0013_agent_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797436800014,
+      "tag": "0014_opencode",
+      "breakpoints": true
     }
   ]
 }

@@ -20,7 +20,15 @@ import {
 import { workAdapter } from './work-adapter.ts'
 import { registerAgentActions } from './agent-actions.ts'
 import { callAgent, describeAgent, selectAgent } from './agent-history.ts'
-import { readAgentSettings } from './agent-settings.ts'
+import { readAgentSettings, liveOptions } from './agent-settings.ts'
+import { sampleHead } from '../../../packages/shared/src/assets.ts'
+import {
+  openCodeInitialPage,
+  openCodePagePath,
+  parseOpenCodePage,
+} from '../../../packages/shared/src/opencode-page.ts'
+import { readable } from '../../../packages/shared/src/scope.ts'
+import { diagnosisScope } from './roles.ts'
 import { maxAgentFiles } from '../../../packages/shared/src/agent-files.ts'
 import { evaluateStep, validGate } from './workflow.ts'
 import { releasePending } from './release-store.ts'
@@ -41,6 +49,7 @@ export type RunnerAccess = {
 }
 
 const input = z.strictObject({
+  settingsVersion: z.number().int().positive().optional(),
   clientMessageId: z.uuid(),
   text: z.string().trim().min(1).max(1000),
   fileIds: z.array(z.uuid()).max(maxAgentFiles).optional(),
@@ -173,7 +182,7 @@ export async function threadContext(
       ? { environmentCheck: setup.environmentVersion }
       : {}),
     session,
-    agent: selectAgent(settings, bound),
+    agent: await liveOptions(tx, owner.projectId, selectAgent(settings, bound)),
     version,
     turns: threadTurns(state, answers),
     runs,
@@ -217,6 +226,27 @@ export async function send(
   if (view.session?.status === 'EXPIRED') throw new ApiError(409, '工作会话已过期，请新开关联对话。')
   if (ctx.working) throw new ApiError(409, '请等待本轮结束或停止本轮。')
   const plan = workAdapter(view.agent!.engine).plan(body.text)
+  let page: string | undefined
+  if (view.agent?.external && !plan.intent) {
+    if (body.settingsVersion !== ctx.settings.version)
+      throw new ApiError(409, '请重新核对工作 AI 和数据去向。')
+    if (!view.agent.external.online)
+      throw new ApiError(409, '本机 OpenCode 未连接，请启动 pnpm opencode。')
+    if (
+      view.project !== 'activity' ||
+      view.baseline !== sampleHead ||
+      state.freshMain ||
+      ctx.writeBlock ||
+      !readable(diagnosisScope(owner), openCodePagePath)
+    )
+      throw new ApiError(409, '本机 OpenCode 仅开放授权的普通活动页静态样本。')
+    const parent = view.candidates.at(-1)
+    page = parent
+      ? parent.patch?.changes.find((c) => c.path === openCodePagePath)?.after?.text
+      : openCodeInitialPage
+    if (!page || !parseOpenCodePage(page))
+      throw new ApiError(409, '无法核对当前活动页，请重新确认授权和版本。')
+  }
   const sync = plan.main
     ? await planSync(tx, ctx, runner.syncMain, plan.main, body.clientMessageId)
     : undefined
@@ -232,6 +262,7 @@ export async function send(
       writeBlock: ctx.executionBarrier,
     }))
   const pinned = state.baseline
+  if (special && page) throw new ApiError(409, '本次试用仅开放普通活动页对话和文案编辑。')
   if ((special || plan.intent) && body.fileIds?.length)
     throw new ApiError(409, '此操作不接收附件，请先单独讨论材料。')
   const work =
@@ -296,6 +327,8 @@ export async function send(
         options,
         runner.online(),
         mode,
+        undefined,
+        page,
       )
       task.workflow.chat.agentSessionRef = session.bindingId
       task.workflow.chat.agentRequest = request
@@ -305,7 +338,19 @@ export async function send(
   } else {
     if (!special && !plan.intent && !plan.kind) {
       const options = selectAgent(ctx.settings, ctx.bound, body)
-      await callAgent(store, tx, owner, id, state, body, options, runner.online(), 'discuss', work.reply)
+      await callAgent(
+        store,
+        tx,
+        owner,
+        id,
+        state,
+        body,
+        options,
+        runner.online(),
+        'discuss',
+        work.reply,
+        page,
+      )
     } else if (body.fileIds?.length) throw new ApiError(409, '当前请求未接收材料，请先单独讨论附件。')
     appendTurn(state, body, work)
   }

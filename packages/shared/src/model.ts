@@ -85,6 +85,7 @@ export interface Workflow {
     unchanged?: boolean
     threadId: string
     agentSessionRef?: string
+    openCodePage?: import('./opencode-page.ts').OpenCodeEdit
     agentRequest?: import('./dispatch.ts').AgentTarget
     registeredBase?: string
     project: ProjectMode

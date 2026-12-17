@@ -111,6 +111,7 @@ export const threads = pgTable('threads', {
   data: jsonb().$type<ThreadState>().notNull(),
 })
 export const agentSessions = pgTable('agent_sessions', {
+  providerSession: text('provider_session').unique(),
   engine: text().notNull().default('mock-opencode'),
   bindingId: uuid('binding_id').primaryKey(),
   threadId: uuid('thread_id')
@@ -140,6 +141,14 @@ export const agentRequests = pgTable('agent_requests', {
     .references(() => threads.id, { onDelete: 'cascade' }),
   messageId: uuid('message_id').notNull(),
   selection: jsonb().$type<import('../../../packages/shared/src/dispatch.ts').AgentTarget>().notNull(),
+})
+
+export const openCodeNodes = pgTable('opencode_nodes', {
+  projectId: text('project_id')
+    .primaryKey()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  version: text().notNull(),
+  seenAt: timestamp('seen_at', { withTimezone: true }).notNull(),
 })
 
 export const agentSettings = pgTable('agent_settings', {

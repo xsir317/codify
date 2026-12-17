@@ -192,6 +192,7 @@ function chatBinding(task: Task) {
     chatProject: chat.project,
     ...(chat.agentSessionRef && { agentSessionRef: chat.agentSessionRef }),
     ...(chat.agentRequest && { agentRequest: chat.agentRequest }),
+    ...(chat.openCodePage && { openCodePage: chat.openCodePage }),
     ...(chat.registeredBase && { registeredBase: chat.registeredBase }),
     ...(chat.syncFrom && { syncFrom: chat.syncFrom }),
     ...(parent ? { parentCandidate: { id: parent.id, digest: parent.digest } } : {}),

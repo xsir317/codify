@@ -11,6 +11,8 @@ import type { threadContext, send, RunnerAccess } from './threads.ts'
 import { workAdapter } from './work-adapter.ts'
 import { dependencyIntent } from './dependency-flow.ts'
 import { queryIntent } from './mock-test-environment.ts'
+import { openCodeWorker } from './opencode-worker.ts'
+import { requestStop } from './stop.ts'
 
 type Context = Awaited<ReturnType<typeof threadContext>>
 const keys = { requestId: z.uuid(), operationId: z.uuid(), version: z.string() }
@@ -55,11 +57,13 @@ async function act(store: Store, tx: Transaction, ctx: Context, input: z.infer<t
   )
     throw new ApiError(409, '请求已变化，请重新核对本轮工作。')
   const { run } = item
+  const pending = run.external?.phase === 'pending'
   const adapter = workAdapter(run.engine)
   const now = store.sessions.now()
   const status = adapter.inspect(run, now).status
   if (status !== 'running' && status !== 'waiting') throw new ApiError(409, '本轮已经结束，请重新发送。')
   const stop = input.action === 'stop' || input.action === 'forceStop'
+  if (run.external && input.action !== 'stop') throw new ApiError(409, '本机 OpenCode 仅支持停止本轮。')
   if (!stop && input.action !== 'withdraw') {
     if (!owner.canCreate || item.roleVersion !== owner.version || view.agent?.warning)
       throw new ApiError(409, '授权或选项已变化，请停止本轮并重新核对。')
@@ -106,7 +110,15 @@ async function act(store: Store, tx: Transaction, ctx: Context, input: z.infer<t
       break
   }
   ;(history.actions ??= {})[operationId] = digest(operation)
-  if (stop || input.action === 'answer') {
+  if (pending && run.external) {
+    run.stopped = true
+    run.external.phase = 'settled'
+    run.output = '本轮尚未发送，已停止。'
+    run.endAt = now
+    const turn = state.turns.find((t) => t.clientMessageId === history.active)
+    if (turn?.runId) await store.changeIn(tx, turn.runId, (task) => requestStop(task, 'cancelled'))
+  }
+  if ((!run.external || pending) && (stop || input.action === 'answer')) {
     delete history.active
     delete history.due
     await store.sessions.finish(tx, run.agentSessionRef)
@@ -153,6 +165,7 @@ export function registerAgentActions(
         if (!history?.active || !history.due || history.due > now) return
         const current = history.requests[history.active]!
         const { run, queued } = current
+        if (run.external) return openCodeWorker(store, projectId).expire(tx, job.id)
         const finished = workAdapter(run.engine).inspect(run, now)
         delete history.active
         delete history.due

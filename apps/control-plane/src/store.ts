@@ -179,6 +179,11 @@ export function connect(url: string) {
           statuses ? sql`${tasks.workflow}->>'archived' IS DISTINCT FROM 'true'` : undefined,
           standalone ? sql`${tasks.workflow}->'chat' IS NULL` : undefined,
           statuses ? inArray(tasks.status, statuses) : undefined,
+          // OpenCode first produces a constrained edit outside any transaction.
+          // Never dispatch its pending task to the sample developer.
+          statuses?.includes('QUEUED')
+            ? sql`(${tasks.workflow}->'chat'->'agentRequest'->>'engine' IS DISTINCT FROM 'opencode' OR ${tasks.workflow}->'chat'->'openCodePage' IS NOT NULL)`
+            : undefined,
           actorId ? eq(tasks.actorId, actorId) : undefined,
         ),
       )

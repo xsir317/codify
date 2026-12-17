@@ -5,6 +5,7 @@ import { ApiError } from './api-error.ts'
 import { digest } from '../../../packages/shared/src/sign.ts'
 
 type Message = Pick<ThreadTurn, 'clientMessageId' | 'text'> & {
+  settingsVersion?: number
   fileIds?: string[]
   modelId?: string
   effortId?: string
@@ -51,7 +52,8 @@ export interface ThreadState {
 export function startThread(project: ProjectMode, sourceId?: string): ThreadState {
   return { status: 'OPEN', project, sourceId, turns: [] }
 }
-function optionDigest({ modelId, effortId, fileIds }: Message) {
+function optionDigest({ modelId, effortId, fileIds, settingsVersion }: Message) {
+  if (settingsVersion) return digest([modelId ?? null, effortId ?? null, fileIds ?? [], settingsVersion])
   return modelId || effortId || fileIds?.length
     ? digest([modelId ?? null, effortId ?? null, fileIds ?? []])
     : undefined

@@ -49,7 +49,12 @@ export function agentSessionService(db: PostgresJsDatabase) {
   const snapshot = (row: { binding: Binding; found: string | null }, busy: boolean) =>
     row.binding.endReason === 'closed'
       ? undefined
-      : sessionView(row.binding.lastUsedAt, service.now(), busy, !!row.binding.endedAt || !row.found)
+      : sessionView(
+          row.binding.lastUsedAt,
+          service.now(),
+          busy,
+          !!row.binding.endedAt || (row.binding.engine !== 'opencode' && !row.found),
+        )
 
   async function view(tx: Transaction, id: string, busy: boolean) {
     const [row] = await bindings(tx, [id])
@@ -197,7 +202,11 @@ export function agentSessionService(db: PostgresJsDatabase) {
       await retire(
         tx,
         row.binding,
-        !row.found ? 'lost' : snapshot(row, false)?.status === 'EXPIRED' ? 'expired' : 'closed',
+        !row.found && row.binding.engine !== 'opencode'
+          ? 'lost'
+          : snapshot(row, false)?.status === 'EXPIRED'
+            ? 'expired'
+            : 'closed',
         online,
       )
   }
@@ -214,7 +223,7 @@ export function agentSessionService(db: PostgresJsDatabase) {
           isNull(sessions.cleanedAt),
           or(
             isNotNull(sessions.endedAt),
-            isNull(native.id),
+            and(sql`${sessions.engine} <> 'opencode'`, isNull(native.id)),
             lte(sessions.lastUsedAt, new Date(service.now() - expireAfter)),
           ),
         ),
@@ -246,7 +255,12 @@ export function agentSessionService(db: PostgresJsDatabase) {
           .for('update', { of: sessions })
         if (!row || row.binding.cleanedAt || (row.binding.endedAt && !online)) return
         if (row.binding.endedAt || snapshot(row, false)?.status === 'EXPIRED')
-          await retire(tx, row.binding, row.found ? 'expired' : 'lost', online)
+          await retire(
+            tx,
+            row.binding,
+            row.found || row.binding.engine === 'opencode' ? 'expired' : 'lost',
+            online,
+          )
       })
   }
   return service

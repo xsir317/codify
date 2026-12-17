@@ -6,10 +6,11 @@ import {
   agentProbes,
   initialAgentSettings,
   type AgentSettings,
+  type AgentOptions,
 } from '../../../packages/shared/src/agent-catalog.ts'
 import type { Role } from '../../../packages/shared/src/model.ts'
 import { ApiError } from './api-error.ts'
-import { agentSettings, projects } from './schema.ts'
+import { agentSettings, projects, openCodeNodes } from './schema.ts'
 import type { Store, Transaction } from './store.ts'
 
 const id = z.string().min(1).max(128)
@@ -71,7 +72,20 @@ export function changeAgentSettings(
 
 export async function readAgentSettings(tx: Transaction, projectId: string): Promise<AgentSettings> {
   const [row] = await tx.select().from(agentSettings).where(eq(agentSettings.projectId, projectId))
-  return row?.data ?? initialAgentSettings
+  if (!row) return initialAgentSettings
+  const added = initialAgentSettings.policies.filter(
+    (p) => !row.data.policies.some((existing) => existing.engine === p.engine),
+  )
+  return { ...row.data, policies: [...row.data.policies, ...added] }
+}
+
+async function bridgeVersion(tx: Transaction, projectId: string) {
+  const [node] = await tx.select().from(openCodeNodes).where(eq(openCodeNodes.projectId, projectId))
+  if (node && Date.now() - node.seenAt.getTime() < 10000) return node.version
+}
+export async function liveOptions(tx: Transaction, projectId: string, options: AgentOptions) {
+  if (options.external) options.external.online = !!(await bridgeVersion(tx, projectId))
+  return options
 }
 
 export function registerAgentSettings(
@@ -81,7 +95,9 @@ export function registerAgentSettings(
 ) {
   app.get('/api/agent-options', async (req) => {
     const user = await member(req)
-    return store.db.transaction(async (tx) => agentOptions(await readAgentSettings(tx, user.projectId)))
+    return store.db.transaction(async (tx) =>
+      liveOptions(tx, user.projectId, agentOptions(await readAgentSettings(tx, user.projectId))),
+    )
   })
   const path = '/api/admin/projects/:project/agent-settings'
   async function settings(req: FastifyRequest, save: boolean) {
@@ -98,13 +114,22 @@ export function registerAgentSettings(
       const manager = await store.getRole(project, user.actorId, tx)
       if (!row || !manager?.active || !manager.manage) throw new ApiError(403, '需要项目管理权。')
       const current = await readAgentSettings(tx, project)
-      if (!save) return { settings: current, probes: agentProbes() }
+      const version = await bridgeVersion(tx, project)
+      const probes = agentProbes()
+      for (const p of probes)
+        if (p.external && version) {
+          p.external.online = true
+          p.engineVersion = version
+        }
+      if (!save) return { settings: current, probes }
       const settings = changeAgentSettings(current, req.body, manager.actorId)
+      if (settings.engine === 'opencode' && !version)
+        throw new ApiError(409, '本机 OpenCode 未连接，请先启动 pnpm opencode。')
       await tx
         .insert(agentSettings)
         .values({ projectId: project, data: settings })
         .onConflictDoUpdate({ target: agentSettings.projectId, set: { data: settings } })
-      return { settings, probes: agentProbes() }
+      return { settings, probes }
     })
   }
   app.get(path, (req) => settings(req, false))

@@ -101,7 +101,7 @@ export function runAnswer(run: TaskView, versions: CandidateView[]) {
     label: '标签已改为「上次获取库存」，取数时间和请求频率不变。',
     compact: '已调整小屏布局，保留原有展示内容。',
     dedupe: '已修复连续点击造成的重复请求。',
-    copy: '已将活动标题改为「冬日限时特惠」。',
+    copy: '活动页文案已核验。',
     style: '已调整查看库存按钮的样式。',
   }
   return 'V' + candidate.number + ' · ' + (changes[run.kind] ?? run.title + '。') + outcome

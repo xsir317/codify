@@ -12,6 +12,7 @@ import {
   type AgentProbe,
 } from '../../../packages/shared/src/agent-catalog.ts'
 import { interpret } from './chat-input.ts'
+import { nativePlan } from './opencode-policy.ts'
 import { ApiError } from './api-error.ts'
 import { startMockSession, resumeMockSession, disposeMockSession } from './mock-session.ts'
 
@@ -19,6 +20,7 @@ import { startMockSession, resumeMockSession, disposeMockSession } from './mock-
 export const mockDuration = 16000
 const questionLimit = 5 * 60_000
 interface AdapterInput {
+  page?: string
   requestId: string
   agentSessionRef: string
   at: number
@@ -30,6 +32,11 @@ interface AdapterInput {
   materialSummary?: string
 }
 export interface MockRun {
+  external?: {
+    phase: 'pending' | 'claimed' | 'stopping' | 'settled'
+    mode: 'discuss' | 'edit'
+    page: string
+  }
   requestId: string
   agentSessionRef: string
   engine: string
@@ -228,8 +235,59 @@ function adapter(engine: string, send: WorkAdapter['send']): WorkAdapter {
   }
 }
 
+// The committed inbox is the handoff. Only the local worker may start an external call.
+const native: WorkAdapter = {
+  probe: () => probeAgent('opencode'),
+  plan: nativePlan,
+  prepare: async () => randomUUID(),
+  resume: async () => undefined,
+  disposeSession: async () => false, // retired resources are removed by the host, then acknowledged
+  send(input) {
+    const { mode, options, at, requestId, agentSessionRef, page } = input
+    if (!page || mode === 'read' || options.engine !== 'opencode') return reject('未授权的工作范围。')
+    return {
+      requestId,
+      agentSessionRef,
+      at,
+      endAt: at + 180000,
+      output: '',
+      modelId: options.modelId,
+      engine: options.engine,
+      settingsVersion: options.settingsVersion,
+      external: { phase: 'pending', mode, page },
+    }
+  },
+  inspect(run) {
+    const phase = run.external!.phase
+    if (phase !== 'settled')
+      return {
+        status: 'running',
+        text: '',
+        progress:
+          phase === 'stopping'
+            ? '正在核对停止结果…'
+            : phase === 'pending'
+              ? '等待本机执行节点…'
+              : '工作 AI 正在处理…',
+      }
+    return { status: run.stopped ? 'cancelled' : run.failed ? 'failed' : 'completed', text: run.output }
+  },
+  answer() {
+    reject('当前模型请在下一轮回答。')
+  },
+  steer() {
+    reject('当前模型不支持本轮追加。')
+  },
+  stop(run, force) {
+    if (force || run.external?.phase === 'settled') reject('无法强停或本轮已结束。')
+    run.external!.phase = 'stopping'
+  },
+}
 const adapters = new Map(
-  [adapter('mock-opencode', interactive), adapter('mock-text', plain)].map((a) => [a.probe().engine, a]),
+  [adapter('mock-opencode', interactive), adapter('mock-text', plain), native].map((a) => [
+    a.probe().engine,
+    a,
+  ]),
 )
 export function workAdapter(engine: string) {
   return adapters.get(engine) ?? reject('该工作 AI 未登记。')
