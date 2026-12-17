@@ -10,9 +10,14 @@ import { join } from 'node:path'
 import { textGit } from '../../apps/runner/src/git.ts'
 import { sampleRemote, resolveMain } from '../../apps/runner/src/sample-remote.ts'
 
-async function demo(t: TestContext, project: ProjectMode = 'activity', text = '只加上次更新时间') {
+async function demo(
+  t: TestContext,
+  project: ProjectMode = 'activity',
+  text = '只加上次更新时间',
+  actor = 'mira',
+) {
   const env = await session(t)
-  const call = await env.as('mira')
+  const call = await env.as(actor)
   const first = await call('threads', { project, text, clientMessageId: randomUUID() })
   assert.equal(first.statusCode, 201, first.body)
   const path = 'threads/' + first.json().id
@@ -30,6 +35,75 @@ async function demo(t: TestContext, project: ProjectMode = 'activity', text = '�
   resolveMain(env.runner, env.project.id)
   return { ...env, call, path, read, send, advance: mainWriter(env.runner) }
 }
+
+function publishFile({ runner }: Awaited<ReturnType<typeof demo>>, file: string, text: string) {
+  const writer = join(runner.state, 'maintainer')
+  writeFileSync(join(writer, file), text + '\n')
+  textGit(writer, 'commit', '-am', 'Edit on main')
+  textGit(writer, 'push', 'origin', 'main')
+  return textGit(writer, 'rev-parse', 'HEAD')
+}
+
+test('SYNC-03 模拟工作 Agent 自动合并同一行标题和时间提示，保留双方改动', async (t) => {
+  const env = await demo(t)
+  const head = publishFile(
+    env,
+    'activity/page/index.html',
+    '<main><h1>迎春活动</h1><button>查看库存</button></main>',
+  )
+  await env.send('同步主干')
+  await env.run()
+  const next = await env.read()
+  assert.equal(next.baseline, head)
+  assert.equal(next.candidates.length, 2)
+  assert.match(next.turns.at(-1)!.answer, /自动合并/)
+  const file = next.candidates[1]!.patch!.changes[0]!
+  assert.match(file.before!.text, /迎春活动/)
+  assert.match(file.after!.text, /迎春活动.*上次更新时间/)
+})
+
+test('SYNC-04 计价方案冲突必须由人明确选择，主干推进使旧选择失效', async (t) => {
+  const env = await demo(t, 'pr', '修改计价规则', 'alice')
+  const initial = await env.read()
+  const price = (rate: number) =>
+    publishFile(env, 'pricing/discount.mjs', 'export const discount = ' + rate)
+  price(0.85)
+  const conflict = await env.send('同步主干')
+  assert.match(conflict.turns.at(-1)!.answer, /75%.*85%/)
+  assert.ok(conflict.conflict)
+  assert.equal(conflict.baseline, initial.baseline)
+  assert.equal(conflict.runs.at(-1)?.canDeliver, false)
+  const question = await env.send('如果采用主干方案呢？')
+  assert.equal(question.runs.length, 1)
+  assert.ok(question.conflict)
+  const head = price(0.9)
+  const stale = await env.send('冲突处保留本任务方案')
+  assert.match(stale.turns.at(-1)!.answer, /主干.*变化/)
+  assert.equal(stale.baseline, initial.baseline)
+  assert.equal(stale.runs.length, 1)
+  const updated = await env.send('同步主干')
+  assert.match(updated.turns.at(-1)!.answer, /90%/)
+  const result = await env.send('冲突处采用主干方案')
+  assert.equal(result.baseline, head)
+  assert.equal(result.integrated, true)
+  assert.equal(result.conflict, undefined)
+  assert.equal((await env.send('冲突处保留本任务方案')).runs.length, 1)
+})
+
+test('选择主干颜色仍保留本任务其他样式和主干新增的属性，重新检查', async (t) => {
+  const env = await demo(t, 'activity', '修改按钮样式')
+  const head = env.advance('button { color: red; font-size: 15px; }\n')
+  const asked = await env.send('同步主干')
+  assert.match(asked.turns.at(-1)!.answer, /白色.*红色/)
+  await env.send('冲突处采用主干方案')
+  await env.run()
+  const updated = await env.read()
+  assert.equal(updated.baseline, head)
+  const result = updated.candidates.at(-1)!.patch!.changes[0]!.after!.text
+  assert.match(result, /font-size: 15px/)
+  assert.match(result, /background: #5046df/)
+  assert.match(result, /color: red/)
+})
 
 test('SYNC-01 原对话预览、同步、重新提测和续改，旧发布确认不可重放', async (t) => {
   const { send, call, read, path, run, get, advance } = await demo(t)

@@ -1,14 +1,17 @@
 // Offline Agent for the registered samples only. A slot belongs to one side
 // or neither. Even disjoint character edits within a single slot need a person.
 type Fields = Map<string, string>
-function combine(base: Fields, ours: Fields, main: Fields) {
+function combine(base: Fields, ours: Fields, main: Fields, choice?: 'ours' | 'main') {
   const result = new Map<string, string>()
+  let selected = false
   for (const key of new Set([...base.keys(), ...ours.keys(), ...main.keys()])) {
     const before = base.get(key),
       left = ours.get(key),
       right = main.get(key)
-    if (left !== before && right !== before) return
-    const value = left !== before ? left : right
+    const conflict = left !== right && left !== before && right !== before
+    if (conflict && (!choice || selected)) return
+    if (conflict) selected = true
+    const value = conflict ? (choice === 'ours' ? left : right) : left !== before ? left : right
     if (value !== undefined) result.set(key, value)
   }
   return result
@@ -66,13 +69,14 @@ export function resolveSimple(
   base: string,
   ours: string,
   main: string,
+  choice?: 'ours' | 'main',
 ): string | undefined {
   if (path === page) {
     const a = elements(base),
       b = elements(ours),
       c = elements(main)
     if (!a || !b || !c) return
-    const merged = combine(a, b, c)
+    const merged = combine(a, b, c, choice)
     if (merged)
       return (
         '<main>' +
@@ -88,7 +92,7 @@ export function resolveSimple(
       b = button(ours),
       c = button(main)
     if (!a || !b || !c || a.tail !== b.tail || a.tail !== c.tail) return
-    const merged = combine(a.fields, b.fields, c.fields)
+    const merged = combine(a.fields, b.fields, c.fields, choice)
     if (merged?.size)
       return (
         'button { ' +

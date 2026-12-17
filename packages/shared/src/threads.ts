@@ -37,6 +37,7 @@ export interface CandidateView {
   at: string
 }
 export interface ThreadView extends ThreadSummary {
+  conflict?: { messageId: string; selectable: boolean }
   baseline?: string
   integrated?: boolean
   setup?: { version: number; environmentVersion: number; guide: string }

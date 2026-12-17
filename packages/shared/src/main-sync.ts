@@ -5,6 +5,7 @@ import { checkedFiles } from './dispatch.ts'
 import { readable, writable, type GitScope } from './scope.ts'
 
 export interface MainSyncRequest {
+  decision?: { sha: string; path: string; choice: 'ours' | 'main' }
   projectId: string
   base: string
   changes: Change[]
@@ -12,6 +13,8 @@ export interface MainSyncRequest {
 }
 
 export interface MainSyncResult {
+  automatic?: string[]
+  options?: { path: string; ours: string; main: string }
   sha: string
   /** Upstream changes in the caller's current read scope only. */
   paths: string[]
@@ -56,6 +59,19 @@ export function checkSyncResult(request: MainSyncRequest, result: MainSyncResult
   )
     throw new Error('无效的主干比较结果')
   const next = checkedFiles(changes, (path) => task.has(path))
+  if (result.automatic?.some((path) => !task.has(path) || !paths.includes(path)))
+    throw new Error('自动处理路径无效')
+  if (result.options) {
+    const { path, ours, main } = result.options
+    if (
+      conflicts.length !== 1 ||
+      conflicts[0] !== path ||
+      ![ours, main].every(
+        (value) => typeof value === 'string' && value.length > 0 && value.length <= 120,
+      )
+    )
+      throw new Error('冲突选项与授权范围不符')
+  }
   for (const [path, prior] of task) {
     if (!conflicts.length && !paths.includes(path) && !isDeepStrictEqual(next.get(path), prior))
       throw new Error('主干比较改变了无关改动')

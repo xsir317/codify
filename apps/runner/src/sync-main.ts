@@ -20,6 +20,7 @@ import { git, requireCommit, textGit } from './git.ts'
 import { readBaseline, validateScope } from './prepare.ts'
 import type { Runner } from './run.ts'
 import { initializeRemote, readMain } from './sample-remote.ts'
+import { describeConflict, resolveSimple } from './merge-agent.ts'
 
 function files(repo: string, sha: string, scope: GitScope) {
   return new Map(readBaseline(repo, sha, scope).map(({ path, ...content }) => [path, content]))
@@ -46,11 +47,34 @@ function mergeText(base: string, ours: string, main: string) {
   }
 }
 
-function merge({ before, after }: Change, main: Content | null): Content | null | undefined {
+function merge(
+  { path, before, after }: Change,
+  main: Content | null,
+  automatic: string[],
+  decision?: MainSyncRequest['decision'],
+): Content | null | undefined {
   if (isDeepStrictEqual(before, main) || isDeepStrictEqual(after, main)) return after
   // Both sides added different files, or one side removed a modified file.
   if (!before || !after || !main) return undefined
-  const text = mergeText(before.text, after.text, main.text)
+  // Different lines of a single business rule can still disagree. The
+  // offline adapter never infers intent from a clean textual merge there.
+  const rule = [
+    'pricing/discount.mjs',
+    'activity/stock.mjs',
+    'activity/audience.json',
+    'activity/stock-label.mjs',
+  ].includes(path)
+  let text = rule ? undefined : mergeText(before.text, after.text, main.text)
+  if (text === undefined) {
+    const choice = decision?.path === path ? decision.choice : undefined
+    if (rule) {
+      if (!choice) return
+      text = choice === 'ours' ? after.text : main.text
+    } else {
+      text = resolveSimple(path, before.text, after.text, main.text, choice)
+      if (text !== undefined && !choice) automatic.push(path)
+    }
+  }
   if (text === undefined) return undefined
   return { mode: before.mode === after.mode ? main.mode : after.mode, text }
 }
@@ -85,6 +109,8 @@ export function syncMain(runner: Runner, request: MainSyncRequest): MainSyncResu
   // Hidden upstream edits affect the tree comparison, never the disclosed paths.
   let contentChanged = upstream.some((path) => !patch.has(path))
   const conflicts: string[] = []
+  const automatic: string[] = []
+  let options: MainSyncResult['options']
   const changes: Change[] = []
   for (const path of new Set([...main.keys(), ...Array.from(patch.keys()).sort()])) {
     const local = patch.get(path)
@@ -100,9 +126,19 @@ export function syncMain(runner: Runner, request: MainSyncRequest): MainSyncResu
       conflicts.push(path)
       continue
     }
-    const after = merge(local, before)
+    const decision = request.decision?.sha === sha ? request.decision : undefined
+    const after = merge(local, before, automatic, decision)
     if (after === undefined) {
       conflicts.push(path)
+      if (before && local.before && local.after) {
+        const description = describeConflict(path, local.before.text, local.after.text, before.text)
+        if (
+          description.ours !== description.main &&
+          !Object.values(description).some((text) => text.includes('核对')) &&
+          merge(local, before, [], { path, sha, choice: 'ours' }) !== undefined
+        )
+          options = { path, ...description }
+      }
       continue
     }
     if (!isDeepStrictEqual(local.after, after)) contentChanged = true
@@ -112,6 +148,8 @@ export function syncMain(runner: Runner, request: MainSyncRequest): MainSyncResu
   if (readMain(repo) !== sha) throw new Error('主干已变化，请重新核对')
   return {
     sha,
+    ...(conflicts.length === 1 && options ? { options } : {}),
+    ...(!conflicts.length && automatic.length ? { automatic } : {}),
     paths: upstream.filter((path) => readable(scope, path)),
     conflicts,
     changes: conflicts.length ? [] : changes,

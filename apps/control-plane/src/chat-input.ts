@@ -2,7 +2,7 @@ import type { CreateRequest } from '../../../packages/shared/src/model.ts'
 import type { ThreadTurn } from '../../../packages/shared/src/threads.ts'
 
 interface Interpretation {
-  main?: 'inspect' | 'sync'
+  main?: 'inspect' | 'sync' | 'ours' | 'main' | 'defer'
   kind?: CreateRequest['kind']
   reply?: string
   intent?: ThreadTurn['intent']
@@ -46,6 +46,9 @@ const edits: [RegExp, CreateRequest['kind']][] = [
 export function interpret(text: string): Interpretation {
   const line = text.trim().replace(/[\s，,。！!、]/gu, '')
   const main = line.replace(/^(?:请)?(?:帮我|帮忙)?/, '')
+  if (main === '冲突处保留本任务方案') return { main: 'ours' }
+  if (main === '冲突处采用主干方案') return { main: 'main' }
+  if (main === '暂缓合并') return { main: 'defer' }
   if (
     /^(?:查看|看看|检查|对比)?(?:一下)?(?:最新)?(?:main|主干)(?:最近)?(?:变化|更新|有什么变化|改了什么|有什么更新|有没有更新|改了什么导出依赖加好了吗)[？?]?$/i.test(
       main,

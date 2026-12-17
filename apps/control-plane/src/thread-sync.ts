@@ -10,6 +10,8 @@ import type { ThreadState } from './thread-state.ts'
 import type { threadContext } from './threads.ts'
 import { prepareDependencies } from './dependency-flow.ts'
 import type { Transaction } from './store.ts'
+import type { interpret } from './chat-input.ts'
+import { canInspectDependency } from '../../../packages/shared/src/main-sync.ts'
 
 export type SyncMain = (request: MainSyncRequest) => Promise<MainSyncResult>
 type Context = Awaited<ReturnType<typeof threadContext>>
@@ -63,12 +65,28 @@ export function describeMain(state: ThreadState, view: ThreadView, role: Role) {
         (update.conflicts.length ? ' 冲突文件：' : ' 主干更新：') +
         paths.slice(0, 8).join('、') +
         (paths.length > 8 ? ' 等。' : '。')
+    const resolved = update.automatic?.filter((path) => readable(scope, path))
+    if (resolved?.length)
+      turn.answer += ' 工作 Agent 已自动合并独立改动（模拟）：' + resolved.join('、') + '。'
+    if (update.options && paths.includes(update.options.path)) {
+      turn.answer += ' 本任务：' + update.options.ours + ' 主干：' + update.options.main
+    }
     if (
-      update.installation &&
-      readable(scope, 'activity/page/package.json') &&
-      readable(scope, 'activity/page/package-lock.json')
-    )
-      turn.answer += ' ' + update.installation
+      state.conflict?.messageId === turn.clientMessageId &&
+      view.status === 'OPEN' &&
+      view.session?.status !== 'EXPIRED'
+    ) {
+      view.conflict = {
+        messageId: turn.clientMessageId,
+        selectable: !!(
+          !state.conflict.stale &&
+          update.options &&
+          paths.includes(update.options.path) &&
+          view.candidates.at(-1)?.patch
+        ),
+      }
+    }
+    if (update.installation && canInspectDependency(scope)) turn.answer += ' ' + update.installation
   }
 }
 
@@ -76,11 +94,16 @@ export async function planSync(
   tx: Transaction,
   ctx: Context,
   request: SyncMain | undefined,
-  intent: 'inspect' | 'sync',
+  intent: NonNullable<ReturnType<typeof interpret>['main']>,
   messageId: string,
 ): Promise<SyncPlan> {
   const { project, owner, state, view } = ctx
-  if (intent === 'sync' && ctx.executionBarrier) return { reply: ctx.executionBarrier }
+  if (intent !== 'inspect' && ctx.executionBarrier) return { reply: ctx.executionBarrier }
+  if (intent === 'defer') {
+    if (!state.conflict) return { reply: '没有待处理的合并冲突。' }
+    delete state.conflict
+    return { reply: '已暂缓合并，保留原版本。需要继续时请重新同步主干。' }
+  }
   if (state.baseline && state.baseline.registeredBase !== project.baseCommitSha)
     throw new ApiError(409, '项目登记的基线已变化，请重新核对。')
   const base = state.baseline?.sha ?? project.baseCommitSha
@@ -92,13 +115,43 @@ export async function planSync(
   const scope = work ? scopeFor(owner, work) : diagnosisScope(owner)
   if (!scope.readableGlobs.length) return { reply: '没有可读取的代码范围。' }
   const changes = candidate?.patch?.changes ?? []
-  const result = await request?.({ projectId: owner.projectId, scope, base, changes }).catch(
-    () => undefined,
-  )
+  const binding = digest({
+    base,
+    candidate: candidate?.id ?? null,
+    changes,
+    role: owner.version,
+    policy: project.policyVersion,
+    scope,
+  })
+  let decision: MainSyncRequest['decision']
+  if (intent === 'ours' || intent === 'main') {
+    const conflict = state.conflict
+    const options = conflict && state.mainUpdates?.[conflict.messageId]?.options
+    if (!conflict || conflict.stale || !options || conflict.binding !== binding)
+      return { reply: '没有匹配当前版本和权限的待选方案，请先重新同步主干。' }
+    decision = { path: options.path, sha: conflict.sha, choice: intent }
+  }
+  const result = await request?.({
+    projectId: owner.projectId,
+    scope,
+    base,
+    changes,
+    ...(decision ? { decision } : {}),
+  }).catch(() => undefined)
   if (!result || !/^[0-9a-f]{40}$/.test(result.sha))
     throw new ApiError(503, '暂时无法核对主干，请稍后重试。')
   const { sha, conflicts, paths } = result
-  const update = { paths, conflicts, installation: '' }
+  if (decision && sha !== decision.sha) {
+    if (state.conflict) state.conflict.stale = true
+    return { reply: '主干发生变化，未应用之前的选择。请重新同步主干查看最新差异。' }
+  }
+  const update = {
+    paths,
+    conflicts,
+    installation: '',
+    ...(intent !== 'inspect' && result.automatic ? { automatic: result.automatic } : {}),
+    ...(result.options ? { options: result.options } : {}),
+  }
   ;(state.mainUpdates ??= {})[messageId] = update
   if (intent === 'inspect') {
     if (sha === base) return { reply: '当前已是最新主干，工作版本未改变。' }
@@ -108,8 +161,15 @@ export async function planSync(
         : '主干有更新，尚未同步，当前版本不变。',
     }
   }
-  if (conflicts.length)
-    return { reply: '同步发生冲突，已保留原版本。请先核对冲突或联系项目技术负责人。' }
+  if (conflicts.length) {
+    state.conflict = { sha, messageId, binding }
+    return {
+      reply: result.options
+        ? '双方意图有冲突，已暂停同步。请决定冲突处采用哪种方案，其他改动会保留。'
+        : '无法确定双方意图，已暂停同步并保留原版本。请调整需求或请技术人员核对，再重新同步。',
+    }
+  }
+  delete state.conflict
   const previous = state.baseline
   const dependency = state.dependency
   state.baseline = { registeredBase: project.baseCommitSha, sha }

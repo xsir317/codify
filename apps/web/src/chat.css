@@ -66,6 +66,12 @@ main.workbench {
 .main-info .actions {
   margin-top: 18px;
 }
+.merge-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
 @media (max-width: 590px) {
   .main-action span {
     display: none;

@@ -99,6 +99,7 @@ export async function threadContext(
       : undefined
   const writeBlock =
     executionBarrier ??
+    (state.conflict ? '主干合并冲突尚未解决，请先处理。' : undefined) ??
     dependencyBlock ??
     (integrated ? '主干已包含当前版本，无需重复交付。' : undefined)
   for (const [index, run] of runs.entries()) {

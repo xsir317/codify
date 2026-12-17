@@ -2,6 +2,18 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { describeConflict, resolveSimple } from '../apps/runner/src/merge-agent.ts'
 
+test('人工选择只决定冲突的属性，其他独立属性全部保留', () => {
+  const args = [
+    'activity/page/style.css',
+    'button { color: black; }',
+    'button { color: white; padding: 8px; }',
+    'button { color: red; margin: 9px; }',
+  ] as const
+  assert.equal(resolveSimple(...args), undefined)
+  assert.equal(resolveSimple(...args, 'main'), 'button { color: red; padding: 8px; margin: 9px; }')
+  assert.equal(resolveSimple(...args, 'ours'), 'button { color: white; padding: 8px; margin: 9px; }')
+})
+
 const html = 'activity/page/index.html'
 const css = 'activity/page/style.css'
 const page = '<main><h1>冬日活动</h1><button>查看库存</button></main>\n'

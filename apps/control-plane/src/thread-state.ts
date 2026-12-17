@@ -15,7 +15,17 @@ export function carryRestrictions(input: Restriction[]) {
 export interface ThreadState {
   integratedCandidate?: string
   dependency?: import('../../../packages/shared/src/dependencies.ts').DependencyInstallation
-  mainUpdates?: Record<string, { paths: string[]; conflicts: string[]; installation?: string }>
+  conflict?: { messageId: string; sha: string; binding: string; stale?: boolean }
+  mainUpdates?: Record<
+    string,
+    {
+      paths: string[]
+      conflicts: string[]
+      automatic?: string[]
+      options?: import('../../../packages/shared/src/main-sync.ts').MainSyncResult['options']
+      installation?: string
+    }
+  >
   pendingBaseline?: {
     runId: string
     previous?: ThreadState['baseline']

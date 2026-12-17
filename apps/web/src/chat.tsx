@@ -118,10 +118,14 @@ function Messages({
   thread,
   inspect,
   receipts,
+  choose,
+  disabled,
 }: {
   thread: ThreadView
   inspect: Inspect
   receipts?: ReleaseRecord[]
+  choose: (label: string) => void
+  disabled: boolean
 }) {
   const log = useRef<HTMLDivElement>(null)
   const atEnd = useRef(true)
@@ -160,6 +164,40 @@ function Messages({
                 工作 Agent <small>模拟 OpenCode</small>
               </b>
               <p>{turn.answer}</p>
+              {thread.conflict?.messageId === turn.clientMessageId && (
+                <div className="merge-options" role="group" aria-label="处理合并冲突">
+                  {thread.conflict.selectable ? (
+                    ['冲突处保留本任务方案', '冲突处采用主干方案'].map((label) => (
+                      <button
+                        key={label}
+                        type="button"
+                        className="secondary"
+                        disabled={disabled}
+                        onClick={() => choose(label)}
+                      >
+                        {label}
+                      </button>
+                    ))
+                  ) : (
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={disabled}
+                      onClick={() => choose('同步主干')}
+                    >
+                      重新核对主干
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="quiet"
+                    disabled={disabled}
+                    onClick={() => choose('暂缓合并')}
+                  >
+                    暂缓合并
+                  </button>
+                </div>
+              )}
               {run && <Run run={run} thread={thread} inspect={inspect} />}
               {receipts
                 ?.filter((item) => item.at >= turn.at && (!until || item.at < until))
@@ -450,7 +488,13 @@ export function Chat({ id, me, open }: ChatProps) {
               </Modal>
             )}
           </header>
-          <Messages thread={thread} inspect={inspect} receipts={flow.view?.history} />
+          <Messages
+            thread={thread}
+            inspect={inspect}
+            receipts={flow.view?.history}
+            choose={send}
+            disabled={locked || !!active}
+          />
           {candidate && (
             <div className="results" data-expanded={expanded}>
               <button
