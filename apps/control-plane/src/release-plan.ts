@@ -27,6 +27,7 @@ export interface ReleaseContext {
 }
 
 function publicHistory(history: Delivery[]): ReleaseRecord[] {
+  const versions = new Map(history.map((row) => [row.id, row.data.candidate.number]))
   return history.map(({ id, status, data, createdAt, generation }) => ({
     id,
     status,
@@ -36,7 +37,7 @@ function publicHistory(history: Delivery[]): ReleaseRecord[] {
     at: createdAt.toISOString(),
     generation: status === 'SUCCEEDED' ? (generation ?? undefined) : undefined,
     testId: data.testId,
-    previous: history.find((row) => row.id === data.previousLiveId)?.data.candidate.number,
+    previous: data.previousLiveId ? versions.get(data.previousLiveId) : undefined,
   }))
 }
 
@@ -83,21 +84,16 @@ export function planRelease(input: ReleaseContext) {
   const brandRequired = workflows[mode].steps.some((step) => step === 'REQUEST_BRAND')
   const brand = input.brand
   const accepted = brand?.status === 'PASS'
-  const waiting = brand?.status === 'PENDING'
+  function brandReason() {
+    if (block) return block
+    if (!tested) return missingTest
+    if (!grants.deploy) return '当前身份无权提交品牌验收。'
+    if (!brand) return '品牌验收人当前无权查看本版。'
+    if (accepted) return '本版已通过品牌验收。'
+    if (brand.status === 'PENDING') return '等待 ' + brand.reviewer + ' 完成品牌验收。'
+  }
   if (brandRequired) {
-    const reason =
-      block ??
-      (!tested
-        ? missingTest
-        : !grants.deploy
-          ? '当前身份无权提交品牌验收。'
-          : !brand
-            ? '品牌验收人当前无权查看本版。'
-            : accepted
-              ? '本版已通过品牌验收。'
-              : waiting
-                ? '等待 ' + brand.reviewer + ' 完成品牌验收。'
-                : undefined)
+    const reason = brandReason()
     actions.REQUEST_BRAND = reason
       ? { reason }
       : { binding: brand?.requestBinding, target: candidate?.number }
@@ -133,73 +129,57 @@ export function planRelease(input: ReleaseContext) {
     orders[action] = order
     actions[action] = { binding: digest(order), target: target.number }
   }
-  offer(
-    'DEPLOY_TEST',
-    block ?? (!grants.deploy ? '当前身份没有模拟提测权。' : tested ? '本版已提交测试。' : undefined),
-  )
-  if (input.rollback)
-    offer(
-      'ROLLBACK',
-      restricted ??
-        (!grants.rollback
-          ? '当前身份没有模拟回滚权。'
-          : !input.rollback.reviewId
-            ? '请先核对当前线上与恢复目标的技术风险。'
-            : undefined),
-    )
+  function deployReason() {
+    if (restricted) return restricted
+    if (!grants.deploy) return '当前身份没有模拟提测权。'
+    if (block) return block
+    if (tested) return '本版已提交测试。'
+  }
+  function publishReason() {
+    if (restricted) return restricted
+    if (!grants.publish) return '当前身份没有模拟发布权。'
+    if (block) return block
+    if (online) return '本版已上线。'
+    if (!tested) return missingTest
+    if (brandRequired && !accepted) return '请先提交品牌验收。'
+  }
+  function rollbackReason() {
+    if (restricted) return restricted
+    if (!grants.rollback) return '当前身份没有模拟回滚权。'
+    if (!input.rollback?.reviewId) return '请先核对当前线上与恢复目标的技术风险。'
+  }
+  offer('DEPLOY_TEST', deployReason())
+  offer('PUBLISH', publishReason())
+  if (input.rollback) offer('ROLLBACK', rollbackReason())
   if (!restricted && grants.rollback && input.rollback?.recheckCandidateId)
     actions.ROLLBACK.recheckCandidateId = input.rollback.recheckCandidateId
-  offer(
-    'PUBLISH',
-    block ??
-      (!grants.publish
-        ? '当前身份没有模拟发布权。'
-        : online
-          ? '本版已上线。'
-          : !tested
-            ? missingTest
-            : brandRequired && !accepted
-              ? '请先提交品牌验收。'
-              : undefined),
-  )
-  const next = unknown
-    ? 'CHECK'
-    : !candidate || online
-      ? undefined
-      : !tested
-        ? 'DEPLOY_TEST'
-        : brandRequired && !accepted
-          ? 'REQUEST_BRAND'
-          : 'PUBLISH'
-  const hint =
-    block ??
-    (next && actions[next].reason) ??
-    (next === 'REQUEST_BRAND'
-      ? brand?.status === 'REVISE'
-        ? '品牌验收已退回，可继续修改或再次提交。'
-        : '请先提交品牌验收。'
-      : undefined) ??
-    (online
-      ? '本版已模拟上线，可继续观察。'
-      : tested
-        ? '请打开模拟测试页核对效果，满意后确认发布。'
-        : missingTest)
+  function progress(): Pick<ReleaseView, 'progress' | 'next'> {
+    if (unknown) return { progress: '待核对', next: 'CHECK' }
+    if (!candidate) return { progress: '无改动' }
+    if (online) return { progress: '已上线' }
+    if (!tested) return { progress: '开发中', next: 'DEPLOY_TEST' }
+    return { progress: '已提交测试', next: brandRequired && !accepted ? 'REQUEST_BRAND' : 'PUBLISH' }
+  }
+  const status = progress()
+  function hint() {
+    const { next } = status
+    const reason = (next && actions[next].reason) ?? block
+    if (reason) return reason
+    const recent = history.at(-1)
+    if (recent?.status === 'FAILED' && recent.data.action === next)
+      return '上次操作未生效，请核对条件后重试。'
+    if (next === 'REQUEST_BRAND')
+      return brand?.status === 'REVISE' ? '品牌验收已退回，可继续修改或再次提交。' : '请先提交品牌验收。'
+    if (online) return '本版已模拟上线，可继续观察。'
+    return tested ? '请打开模拟测试页核对效果，满意后确认发布。' : missingTest
+  }
   const view: ReleaseView = {
     simulated: true,
     workflowVersion,
     draft: candidate?.number,
-    progress: unknown
-      ? '待核对'
-      : online
-        ? '已上线'
-        : tested
-          ? '已提交测试'
-          : candidate
-            ? '开发中'
-            : '无改动',
+    ...status,
     ...(brandRequired ? { brand: { reviewer: brand?.reviewer ?? 'Carol', status: brand?.status } } : {}),
-    next,
-    hint,
+    hint: hint(),
     actions,
     test,
     live,

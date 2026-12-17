@@ -117,3 +117,27 @@ test('FLOW-08 未核对结果之前不生成任何新指令', () => {
   assert.equal(result.view.next, 'CHECK')
   assert.ok(result.view.actions.CHECK.binding)
 })
+test('FLOW-06 环境仍在测试版但已经撤权时，优先说明缺少的权限', () => {
+  const deployed = receipt(planRelease(initial).orders.DEPLOY_TEST!, 1)
+  const owner = { ...demoRoles.mira, version: 2, mock: { deploy: true, publish: false, rollback: true } }
+  const changed = planRelease({
+    ...initial,
+    owner,
+    reviewId: undefined,
+    test: deployed,
+    history: [deployed],
+  })
+  assert.match(changed.view.actions.PUBLISH.reason!, /发布权/)
+  assert.match(changed.view.hint, /发布权/)
+})
+test('FLOW-08 已核对失败后，给出可重新尝试的明确提示', () => {
+  const failed = {
+    ...receipt(planRelease(initial).orders.DEPLOY_TEST!, 1),
+    status: 'FAILED' as const,
+    generation: null,
+  }
+  const retry = planRelease({ ...initial, history: [failed] })
+  assert.match(retry.view.hint, /失败|未生效/)
+  assert.equal(retry.view.next, 'DEPLOY_TEST')
+  assert.notEqual(retry.view.actions.DEPLOY_TEST.binding, failed.binding)
+})
