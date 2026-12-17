@@ -4,14 +4,14 @@
 
 ## 本轮更新
 
-[工作 Agent 适配器契约 v1](specs/06-WORK-AGENT-ADAPTER.md)定义新引擎的接入边界。可在工作台[对照两种模拟工作 AI](LOCAL-DEMO.md#对照两种模拟工作-ai)，验证能力差异、会话恢复和原有交付流程。下一步按 [ADP-09](BACKLOG.md#工作-agent-适配器)实测 OpenCode。
+[工作 Agent 适配器契约 v1](specs/06-WORK-AGENT-ADAPTER.md)定义新引擎的接入边界。可在工作台[对照两种模拟工作 AI](LOCAL-DEMO.md#对照两种模拟工作-ai)，验证能力差异、会话恢复和原有交付流程。[本机 OpenCode](LOCAL-DEMO.md#本机-opencode) 已通过普通活动页样本，见 [ADP-09 接入报告与 ACP 评估](decisions/2026-12-17-opencode.md)。
 
 [工作台改版决策](decisions/2026-12-17-workbench-plan.md)更新本轮范围。M4 从同一对话的追问、连续修改到使用者关闭，M5 验证项目差异以及模拟提测、上线和回滚，M6 做真实团队与引擎对照。真实发布系统保持独立。
 
 - [首轮评审](reviews/2026-12-16-v0.1-docs-review.md)与[取舍 R1–R10](decisions/2026-12-16-v0.1-review-decisions.md)记录产品范围和人工裁决原则。
 - [第二轮复审](reviews/2026-12-16-v0.1-second-review.md)与[取舍 S1–S5](decisions/2026-12-16-v0.1-second-review-decisions.md)明确退回后由谁决定、哪些能力延后和 M1 实验组合。
 - [首次试用反馈与多轮对话](decisions/2026-12-17-task-conversation.md)对照查清即止和提测后返工两种走法，明确由使用者关闭任务。
-- [工作 Agent 会话决策](decisions/2026-12-17-agent-sessions.md)说明续聊、休眠和到期回收。可用[本机模拟会话](LOCAL-DEMO.md#续聊和过期)复验，过期后的关联任务由 Runner 核实本地 Git 主干。真实引擎尚待接入。
+- [工作 Agent 会话决策](decisions/2026-12-17-agent-sessions.md)说明续聊、休眠和到期回收。可用[本机模拟会话](LOCAL-DEMO.md#续聊和过期)复验，过期后的关联任务由 Runner 核实本地 Git 主干。已实测本机 OpenCode 在两轮之间重启后续聊，执行中断线与回收仍待验证。
 - [项目交付流程讨论](decisions/2026-12-17-project-delivery.md)记录有发布权的产品经理如何自主推进、项目如何增设环节，以及共享测试环境中的版本核对。本轮已决定先模拟这三种操作。
 
 ## 按问题阅读

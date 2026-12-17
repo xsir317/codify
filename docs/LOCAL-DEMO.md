@@ -12,6 +12,29 @@
 
 初始项目使用固定 Git 提交和合成画像。新对话直接输入自然语言，快捷示例只填充文本框。两种模拟工作 AI 识别已登记的表达，不确定时会请求澄清。这里的每个身份都可切换，只适合在本机演示。请使用合成内容，避免填入真实源码、个人资料或凭据。
 
+## 本机 OpenCode
+
+默认工作台使用模拟引擎。以下步骤会把消息和合成活动页提供给本机 OpenCode 及 `qianmian/kimi-k3.1-pro`，产生真实模型调用。只输入合成内容。不要接入私有仓库、生产数据或凭据。应使用单独的演示实例，避免其他演示人员无意发出请求。
+
+先在宿主机配好 OpenCode v2 和上述模型。本次验证版本为 2.5.1。Windows 默认查找 npm 安装的 `@opencode/cli`，也可设置 `CODIFY_OPENCODE_BIN` 指向可执行文件绝对路径。在仓库根目录安装好开发依赖后运行以下 PowerShell 命令。
+
+```powershell
+$env:COMPOSE_PROJECT_NAME = 'codify-preview'
+$env:CODIFY_PORT = '4381'
+docker compose up -d --build --wait
+pnpm opencode
+```
+
+保持桥接进程运行。打开[独立工作台](http://127.0.0.1:4381/)，用 Alice 在「项目设置」选择「OpenCode · 本机」，核对模型和在线提示后保存。切回米娅，选择「普通活动页」新开对话。旧对话继续使用原来的绑定。
+
+1. 发送「本次活动的临时代号是青松1234，请记住，不用改代码」。刷新后发「活动的临时代号是什么？」。
+2. 发送`把活动页标题改为「暖冬特惠」`。核对 V1 差异，点「提交测试」并确认，打开模拟测试页。
+3. 发送`把按钮文案改为「查询库存」`。V2 应保留标题，显示未测试，测试环境仍为 V1。重新提测 V2 后检查两处文案。
+
+每次编辑只支持明确指定一项文案。真实回复整轮返回，当前未开放文件、图片、插话、强停、模型和强度切换。提测、发布和回滚由平台处理，均为模拟。详见[实测结果及限制](decisions/2026-12-17-opencode.md)。
+
+按 Ctrl+C 停止本机桥接，约 10 秒后工作台显示离线。控制面重建后需在相同 Compose 项目中重新运行 `pnpm opencode`。本机工作目录每轮重建，原生会话库保留在 `~/.local/share/codify/opencode-v2/` 对应绑定下。任务关闭或过期后由在线桥接处理回收。停用前用 Alice 切回模拟引擎，新开对话生效。
+
 ## 对照两种模拟工作 AI
 
 先用**米娅**在「普通活动页」新开对话。默认使用图文模型。快捷示例只填入文字，也可直接输入下表中的句子。
@@ -62,7 +85,7 @@
 
 无需等两周。`pnpm test:integration` 在独立数据库内用可控时钟验证时间边界、24 段会话的批量回收和真实本机 Git 分支。`node tests/browser/chat.cjs session` 在桌面及手机视口注入时间状态，检查提醒、过期和新开关联对话的入口。工作台没有修改系统时间或指定引擎会话 ID 的入口。
 
-**重启复验。** 在独立 Compose 实例新建对话，重建控制面与 Runner 后重新登录，核对模拟会话 ID 不变，追问能引用上一条委托。随后仅调整这条测试绑定的最近使用时间，模拟空闲 15 天。新开关联对话经配对的 WSS 连接核实主干并完成只读排查。定时扫描回收旧模拟会话后，原任务仍为 `OPEN`。此项验证使用持久化的本机模拟适配器，真实引擎需另验。
+**重启复验。** 在独立 Compose 实例新建对话，重建控制面与 Runner 后重新登录，核对模拟会话 ID 不变，追问能引用上一条委托。随后仅调整这条测试绑定的最近使用时间，模拟空闲 15 天。新开关联对话经配对的 WSS 连接核实主干并完成只读排查。定时扫描回收旧模拟会话后，原任务仍为 `OPEN`。此项验证使用持久化的本机模拟适配器，OpenCode 的独立结果见[实测报告](decisions/2026-12-17-opencode.md)。
 
 ## 同步主干与项目配置
 
@@ -131,7 +154,7 @@ Dave 可在「技术裁决 → 我已处理」按任务编号回看两次裁决�
 
 ## 复验入口
 
-2026-12-17 在合成样本上完成 TypeScript 检查、前端构建、145 项本机测试、126 项集成测试、1 项独立容器检查和 15 组评审回放。浏览器检查覆盖桌面和手机视口。会话期限、回执异常和回滚重评的界面使用注入样本，接收端的实际状态与恢复路径另由数据库集成测试核对。
+2026-12-17 在合成样本上完成 TypeScript 检查、前端构建、169 项本机测试、134 项集成测试、1 项独立容器检查和 15 组评审回放。浏览器检查覆盖桌面和手机视口。会话期限、回执异常和回滚重评的界面使用注入样本，接收端的实际状态与恢复路径另由数据库集成测试核对。
 
 安装与命令前提见[根目录说明](../README.md#本地开发)。以下命令分别覆盖不同范围，浏览器验证需先启动工作台。
 
@@ -144,6 +167,7 @@ Dave 可在「技术裁决 → 我已处理」按任务编号回看两次裁决�
 | `node tests/browser/chat.cjs` | 1440 和 390 像素视口复验对话、主干与环境、关闭、版本、技术暂停、模拟环境、PR 与项目差异 |
 | `node tests/browser/setup.cjs` | 独立演示实例验证配置修改、失败保护、历史恢复、环境重检与测试数据授权和撤销 |
 | `node tests/browser/agent-settings.cjs`、`node tests/browser/adapter.cjs` | 用独立实例和默认项目配置依次验证管理员设置、两种工作 AI、附件、中途交互及恢复。脚本会切换设置并恢复，不能指向日常演示端口 4317 |
+| `node tests/browser/opencode.cjs` | 手动选择运行。在另一个已配置浏览器依赖的终端设置 `$env:CODIFY_URL = 'http://127.0.0.1:4381'`。会启用真实引擎，发送四条消息，保留演示配置和 V2 模拟提测记录。禁止指向 4317 |
 | `pnpm test:browser demo` | 双身份排障、观摩、范围确认、交接、阻止、补证、修订、批准和模拟 PR |
 | `pnpm test:browser recovery` | 用合成事件演示结果未知与确定缺失的两种按钮，实际恢复逻辑在集成测试验证 |
 | `pnpm test:browser assets`、`profile`、`stop`、`recheck` | 分别验证导入归属、画像校验、取消与跨会话更新。后面三项同样作为 `pnpm test:browser` 的参数使用 |
@@ -172,6 +196,7 @@ docker compose -p codify-demo down
 | CHAT-01 至 10 | [恢复与迁移](../tests/integration/thread.test.ts)、[表达与澄清](../tests/chat-input.test.ts)、[连续修改](../tests/integration/chat.test.ts)、[沙箱与 TDD 证据](../tests/integration/candidate-engine.test.ts)、[退回与关闭](../tests/integration/chat-holds.test.ts)、[交接关闭](../tests/integration/archived-handoffs.test.ts)、[工作台浏览器回归](../tests/browser/chat.cjs) |
 | FLOW-01 至 10 | [项目流程与版本](../tests/integration/release-flow.test.ts)、[失权与风险](../tests/integration/release-risks.test.ts)、[过期重评](../tests/integration/thread-recheck.test.ts)、[失败与回执恢复](../tests/integration/release-recovery.test.ts)、[工作台浏览器回归](../tests/browser/chat.cjs) |
 | ADP-01 至 08、10 的本机部分 | [能力和档位](../tests/agent-catalog.test.ts)、[派单](../tests/agent-dispatch.test.ts)、[事件](../tests/agent-bridge.test.ts)、[模拟引擎](../tests/work-adapter.test.ts)、[交互](../tests/integration/agent-work.test.ts)、[材料](../tests/integration/agent-files.test.ts)、[管理](../tests/integration/agent-settings.test.ts)、[工作台](../tests/browser/adapter.cjs)、[项目设置](../tests/browser/agent-settings.cjs) |
+| ADP-09 活动页 | [CLI 模拟回执](../tests/opencode-cli.test.ts)、[本机节点与控制面](../tests/integration/opencode.test.ts)、[真实浏览器用例](../tests/browser/opencode.cjs)、[实测报告](decisions/2026-12-17-opencode.md) |
 | SESSION-01 至 08 的本机部分 | [时间边界](../tests/agent-sessions.test.ts)、[会话隔离、权限与清理](../tests/integration/agent-sessions.test.ts)、[配对通信](../tests/integration/channel.test.ts)、[主干与分支保护](../tests/fresh-main.test.ts)、[新基线上的排查与交付](../tests/integration/fresh-main.test.ts)、[浏览器提示](../tests/browser/chat.cjs) |
 | SYNC-01 至 04 | [Git 三方合并](../tests/sync-main.test.ts)、[模拟冲突处理](../tests/merge-agent.test.ts)、[原对话、失效选择与交付限制](../tests/integration/thread-sync.test.ts) |
 | DEV-01 至 03 的本机部分 | [沙箱自测](../tests/development-terminal.test.ts)、[临时数据与撤权](../tests/test-data.test.ts)、[核对提测版本](../tests/integration/test-data.test.ts) |
@@ -179,7 +204,7 @@ docker compose -p codify-demo down
 
 ## 验证边界
 
-- **实际运行**。PostgreSQL、Fastify、浏览器、WSS、签名、Git 历史和真实文件差异、隔离工作容器、样本检查、工作区回收与本地裸仓库的分支创建。单 Runner 只访问固定合成仓库。分支通过本机 Git 对象传输与原子引用创建完成。
+- **实际运行**。PostgreSQL、Fastify、浏览器、WSS、签名、Git 历史和真实文件差异、隔离工作容器、样本检查、工作区回收与本地裸仓库的分支创建。单 Runner 只访问固定合成仓库。分支通过本机 Git 对象传输与原子引用创建完成。 选择本机 OpenCode 后，合成活动页的讨论及文案编辑调用真实模型。
 - **模拟部分**。两种工作 AI 使用预设场景和数据库模拟会话，普通冲突处理使用登记的样本规则，开发镜像校验、安装依赖与测试账号数据均为模拟，评审使用固定响应和可核对的计算，MCP 只返回样本汇总。静态预览支持登记的页面改动。提测、发布、回滚由本机数据库模拟，额外验收绑定实际提测版本。PR 由本机唯一记录模拟，外部工单仅登记编号和反馈。写入负荷与大差异末尾风险是离线回放场景。
 - **仍未验证**。真实模型理解、修复与判断能力，企业身份及上游认证，真实仓库、业务工具和托管平台，恶意代码隔离、真实流量下的稳定性，真实引擎之间的差异和团队使用价值。工作 Agent 不会写入主干或调用真实灰度、发布和回滚服务。
 
