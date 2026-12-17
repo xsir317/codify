@@ -126,8 +126,8 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     const task = await store.get(id)
     if (!task || task.projectId !== role.projectId || task.actorId !== role.actorId)
       throw new ApiError(404, '任务不可见')
-    if (task.workflow.chat || task.workflow.archived) {
-      const threadId = task.workflow.chat?.threadId ?? task.id
+    const threadId = await store.threadFor(task)
+    if (threadId) {
       return store.db.transaction(
         async (tx) => {
           const ctx = await threadContext(store, tx, role, threadId, false)
@@ -352,11 +352,11 @@ export function createApi(store: Store, project: Project, online: () => boolean)
   app.post('/api/tasks/:id/cancel', async (req) => {
     const actor = await member(req)
     const { id } = z.object({ id: z.uuid() }).parse(req.params)
-    return store.change(id, (task) => {
+    return store.change(id, async (task, _project, _role, tx) => {
       if (task.actorId !== actor.actorId || task.projectId !== actor.projectId)
         throw new ApiError(403, '只能取消自己发起的任务')
       if (terminal(task.status)) throw new ApiError(409, '任务已结束')
-      if (task.workflow.chat) {
+      if (await store.threadFor(task, tx)) {
         const seen = z
           .strictObject({ revisionId: z.uuid().optional(), version: z.number().int().optional() })
           .parse(req.body ?? {})

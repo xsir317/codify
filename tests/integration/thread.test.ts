@@ -49,6 +49,8 @@ test('M4-01 回填旧任务可重放，保留旧链接、预警、已交付 PR �
   assert.equal(pr.statusCode, 202, pr.body)
   await run()
   await run()
+  const draft = await create('copy')
+  await run()
   const legacy = await get(id)
   assert.equal(legacy.status, 'COMPLETED')
   const migration = readFileSync(
@@ -62,6 +64,21 @@ test('M4-01 回填旧任务可重放，保留旧链接、预警、已交付 PR �
   assert.equal(view.status, 'OPEN')
   assert.deepEqual(view.runs[0].delivery, old.delivery)
   assert.ok(old.delivery.pr)
+  assert.equal(old.threadId, id)
+  const previous = (await mira('tasks/' + draft)).json()
+  assert.equal(previous.threadId, draft)
+  assert.ok(previous.canDeliver)
+  assert.equal((await mira('tasks/' + draft + '/cancel', {})).statusCode, 409)
+  const path = 'threads/' + draft
+  const next = await mira(path + '/messages', {
+    clientMessageId: randomUUID(),
+    text: '修改按钮样式',
+    version: (await mira(path)).json().version,
+  })
+  assert.equal(next.statusCode, 200, next.body)
+  await run()
+  assert.equal((await mira(path)).json().candidates.length, 2)
+  assert.equal((await mira('tasks/' + draft)).json().canDeliver, false)
   assert.deepEqual(view.runs[0].events, legacy.events)
   assert.equal(view.turns.length, 1)
   assert.equal((await mira('threads/' + paused)).json().runs[0].status, 'PAUSED')

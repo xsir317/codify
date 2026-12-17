@@ -7,7 +7,7 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
 import type { Project, Role, Task, TaskStatus } from '../../../packages/shared/src/model.ts'
 import { demoRoles } from './roles.ts'
-import { roleChanges, attempts, events, projects, revisions, roles, tasks } from './schema.ts'
+import { roleChanges, attempts, events, projects, revisions, roles, tasks, threads } from './schema.ts'
 
 export type Store = ReturnType<typeof connect>
 export type Transaction = Parameters<Parameters<Store['db']['transaction']>[0]>[0]
@@ -39,6 +39,16 @@ export function connect(url: string) {
       .from(roles)
       .where(and(eq(roles.projectId, projectId), eq(roles.actorId, actorId)))
     return (await (tx ? query.for('share') : query))[0]?.data
+  }
+  async function threadFor(task: Task, tx?: Tx) {
+    if (task.workflow.chat) return task.workflow.chat.threadId
+    // Backfilled first runs keep their original signed manifest. Their task
+    // id doubles as thread id without rewriting prior execution bindings.
+    const [legacy] = await (tx ?? db)
+      .select({ id: threads.id })
+      .from(threads)
+      .where(eq(threads.id, task.id))
+    return legacy?.id
   }
   async function getProject(id: string, tx?: Tx) {
     const query = (tx ?? db).select().from(projects).where(eq(projects.id, id))
@@ -185,6 +195,7 @@ export function connect(url: string) {
     db,
     getRole,
     getProject,
+    threadFor,
     list,
     change,
     changeIn,
