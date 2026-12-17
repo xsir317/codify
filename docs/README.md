@@ -4,7 +4,7 @@
 
 ## 本轮更新
 
-[工作 Agent 适配器契约 v1](specs/06-WORK-AGENT-ADAPTER.md)定义新引擎的接入边界。可在工作台[对照两种模拟工作 AI](LOCAL-DEMO.md#对照两种模拟工作-ai)，验证能力差异、会话恢复和原有交付流程。[本机 OpenCode](LOCAL-DEMO.md#本机-opencode) 已通过普通活动页样本，见 [ADP-09 接入报告与 ACP 评估](decisions/2026-12-17-opencode.md)。
+[工作 Agent 适配器契约 v1](specs/06-WORK-AGENT-ADAPTER.md)定义新引擎的接入边界。可在工作台[对照两种模拟工作 AI](LOCAL-DEMO.md#对照两种模拟工作-ai)，验证能力差异、会话恢复和原有交付流程。[本机 OpenCode](LOCAL-DEMO.md#本机-opencode) 已通过普通活动页样本，见 [ADP-09 接入报告](decisions/2026-12-17-opencode.md)。 后续[双接入实测](decisions/2026-12-17-dual-adapter.md)已验证 ACP 和 CLI 在同一会话中交替使用。
 
 [工作台改版决策](decisions/2026-12-17-workbench-plan.md)更新本轮范围。M4 从同一对话的追问、连续修改到使用者关闭，M5 验证项目差异以及模拟提测、上线和回滚，M6 做真实团队与引擎对照。真实发布系统保持独立。
 

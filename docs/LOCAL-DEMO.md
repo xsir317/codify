@@ -35,6 +35,22 @@ pnpm opencode
 
 按 Ctrl+C 停止本机桥接，约 10 秒后工作台显示离线。控制面重建后需在相同 Compose 项目中重新运行 `pnpm opencode`。本机工作目录每轮重建，原生会话库保留在 `~/.local/share/codify/opencode-v2/` 对应绑定下。任务关闭或过期后由在线桥接处理回收。停用前用 Alice 切回模拟引擎，新开对话生效。
 
+## 对照 ACP 和 CLI
+
+用 Alice 在「项目设置」选择 OpenCode，接入方式可选「自动（推荐）」「固定 ACP」或「固定 CLI」。默认自动优先 ACP，仅在握手通信失败且尚未提交时尝试一次 CLI。已有对话在一轮结束后切换，下一轮刷新并确认。展开「本轮记录」可核对实际接入方式和备用标记。两种方式在当前版本都不能中途插话。
+
+以下为可选实测，会向 Kimi 发送真实请求。先按[本机 OpenCode](#本机-opencode)启动独立实例和桥接。在另一个终端配好浏览器测试依赖，第一条脚本发送五轮消息，保存真实引擎的自动设置及 V2 模拟提测记录。第二条脚本使用独立临时会话，发起三轮请求，其中一轮取消。
+
+```powershell
+$env:CODIFY_URL = 'http://127.0.0.1:4381'
+$env:CODIFY_COMPARE_ADAPTERS = '1'
+node tests/browser/opencode.cjs
+node --experimental-strip-types --disable-warning=ExperimentalWarning tests/live/opencode-switch.ts
+Remove-Item Env:CODIFY_COMPARE_ADAPTERS
+```
+
+浏览器用例应显示 ACP、CLI、ACP、CLI、ACP，桥接日志的五次会话摘要一致。故障用例应显示模拟握手离线后 CLI 接单、ACP 确认停止、ACP 继续并答对代号。见[能力对照](decisions/2026-12-17-dual-adapter.md)。
+
 ## 对照两种模拟工作 AI
 
 先用**米娅**在「普通活动页」新开对话。默认使用图文模型。快捷示例只填入文字，也可直接输入下表中的句子。
@@ -154,7 +170,7 @@ Dave 可在「技术裁决 → 我已处理」按任务编号回看两次裁决�
 
 ## 复验入口
 
-2026-12-17 在合成样本上完成 TypeScript 检查、前端构建、169 项本机测试、134 项集成测试、1 项独立容器检查和 15 组评审回放。浏览器检查覆盖桌面和手机视口。会话期限、回执异常和回滚重评的界面使用注入样本，接收端的实际状态与恢复路径另由数据库集成测试核对。
+2026-12-17 在合成样本上完成 TypeScript 检查、前端构建、191 项本机测试、137 项集成测试、1 项独立容器检查和 15 组评审回放。浏览器检查覆盖桌面和手机视口。会话期限、回执异常和回滚重评的界面使用注入样本，接收端的实际状态与恢复路径另由数据库集成测试核对。
 
 安装与命令前提见[根目录说明](../README.md#本地开发)。以下命令分别覆盖不同范围，浏览器验证需先启动工作台。
 
@@ -197,6 +213,7 @@ docker compose -p codify-demo down
 | FLOW-01 至 10 | [项目流程与版本](../tests/integration/release-flow.test.ts)、[失权与风险](../tests/integration/release-risks.test.ts)、[过期重评](../tests/integration/thread-recheck.test.ts)、[失败与回执恢复](../tests/integration/release-recovery.test.ts)、[工作台浏览器回归](../tests/browser/chat.cjs) |
 | ADP-01 至 08、10 的本机部分 | [能力和档位](../tests/agent-catalog.test.ts)、[派单](../tests/agent-dispatch.test.ts)、[事件](../tests/agent-bridge.test.ts)、[模拟引擎](../tests/work-adapter.test.ts)、[交互](../tests/integration/agent-work.test.ts)、[材料](../tests/integration/agent-files.test.ts)、[管理](../tests/integration/agent-settings.test.ts)、[工作台](../tests/browser/adapter.cjs)、[项目设置](../tests/browser/agent-settings.cjs) |
 | ADP-09 活动页 | [CLI 模拟回执](../tests/opencode-cli.test.ts)、[本机节点与控制面](../tests/integration/opencode.test.ts)、[真实浏览器用例](../tests/browser/opencode.cjs)、[实测报告](decisions/2026-12-17-opencode.md) |
+| ADP-11 至 14 | [通信协议](../tests/acp-rpc.test.ts)、[ACP 事件](../tests/opencode-acp.test.ts)、[路径选择与去重](../tests/opencode-routing.test.ts)、[真实会话用例](../tests/live/opencode-switch.ts)、[五轮实测](decisions/2026-12-17-dual-adapter.md) |
 | SESSION-01 至 08 的本机部分 | [时间边界](../tests/agent-sessions.test.ts)、[会话隔离、权限与清理](../tests/integration/agent-sessions.test.ts)、[配对通信](../tests/integration/channel.test.ts)、[主干与分支保护](../tests/fresh-main.test.ts)、[新基线上的排查与交付](../tests/integration/fresh-main.test.ts)、[浏览器提示](../tests/browser/chat.cjs) |
 | SYNC-01 至 04 | [Git 三方合并](../tests/sync-main.test.ts)、[模拟冲突处理](../tests/merge-agent.test.ts)、[原对话、失效选择与交付限制](../tests/integration/thread-sync.test.ts) |
 | DEV-01 至 03 的本机部分 | [沙箱自测](../tests/development-terminal.test.ts)、[临时数据与撤权](../tests/test-data.test.ts)、[核对提测版本](../tests/integration/test-data.test.ts) |
