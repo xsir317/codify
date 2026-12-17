@@ -1,6 +1,6 @@
 # 03 · Runner、隔离工作区与 Agent 适配器
 
-**v0.1 设计草案**。下表为 M1 的目标组合，实际本机运行使用合成仓库和模拟 OpenCode。M4 和 M5 不依赖真实引擎。共享类型见[领域契约](01-DOMAIN-AND-DATA-MODEL.md)，判断规则见[评审规格](02-HARNESS-AND-SECURITY.md)。
+**v0.1 设计草案**。下表为 M1 的目标组合，实际本机运行使用合成仓库和两种模拟工作 AI。M4 和 M5 不依赖真实引擎。共享类型见[领域契约](01-DOMAIN-AND-DATA-MODEL.md)，判断规则见[评审规格](02-HARNESS-AND-SECURITY.md)。
 
 | 事项 | M1 默认 |
 | --- | --- |

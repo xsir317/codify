@@ -418,6 +418,8 @@ SSE 的 `id` 采用任务 `seq`。读者按当前权限取得过滤后的序列�
 
 以下为建议路径，省略前缀。本机现有 `/api` 路由和请求字段见[控制面实现](../../apps/control-plane/src/api.ts)，新增契约应兼容或显式迁移。主体取自认证上下文，参数中的用户标识不能充当调用者。写请求携带幂等键，修改已有对象携带预期版本。相同键同一意图重传只返回有权查看的原记录，相同键不同正文或提交过期版本返回冲突。未认证返回 401，无权操作返回 403，不应透露存在性的资源统一返回 404。异步请求返回 202 与可跟踪标识，不能以“收到”表示“已经完成”。
 
+**本机工作 AI 接口。** 通过 `GET /api/agent-options` 获取当前项目默认选项，管理员通过 `GET/POST /api/admin/projects/:project/agent-settings` 查询与保存配置。`POST /api/agent-files` 登记材料，`GET /api/agent-files/:id` 核对授权后获取文件。`POST /api/threads` 和 `POST /api/threads/:id/messages` 可附 `fileIds`、`modelId`、`effortId`。`POST /api/threads/:id/agent-actions` 另核对 `version`、`requestId`、`operationId` 和操作参数，支持 `answer`、`steer`、`queue`、`withdraw`、`stop`、`forceStop`。见[请求处理](../../apps/control-plane/src/threads.ts)和[中途交互](../../apps/control-plane/src/agent-actions.ts)。
+
 | 路径 | 输入和效果 |
 | --- | --- |
 | `GET /me` | 返回可见项目、角色与当前可委托能力摘要。仅本人可操作的技术裁决权限另列 |

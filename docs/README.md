@@ -4,7 +4,7 @@
 
 ## 本轮更新
 
-[工作 Agent 适配器契约 v1](specs/06-WORK-AGENT-ADAPTER.md)定义新引擎的接入边界。下一步按 [ADP 开发项](BACKLOG.md#工作-agent-适配器)拆分现有模拟链路。统一接口和增加的交互尚未实现。
+[工作 Agent 适配器契约 v1](specs/06-WORK-AGENT-ADAPTER.md)定义新引擎的接入边界。可在工作台[对照两种模拟工作 AI](LOCAL-DEMO.md#对照两种模拟工作-ai)，验证能力差异、会话恢复和原有交付流程。下一步按 [ADP-09](BACKLOG.md#工作-agent-适配器)实测 OpenCode。
 
 [工作台改版决策](decisions/2026-12-17-workbench-plan.md)更新本轮范围。M4 从同一对话的追问、连续修改到使用者关闭，M5 验证项目差异以及模拟提测、上线和回滚，M6 做真实团队与引擎对照。真实发布系统保持独立。
 
