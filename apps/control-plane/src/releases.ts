@@ -10,11 +10,13 @@ import type { Store, Transaction } from './store.ts'
 import { validGate } from './workflow.ts'
 import { releaseInput } from './release-policy.ts'
 import { planRelease } from './release-plan.ts'
+import { rollbackTarget } from './release-rollback.ts'
 import {
   effectState,
   lockEnvironment,
   recordRelease,
   type MockScope,
+  type Delivery,
   type VersionRef,
 } from './release-store.ts'
 
@@ -61,6 +63,19 @@ async function evaluate(store: Store, tx: Transaction, ctx: Context) {
   const env = await effectState(tx, project, view.id)
   const candidate = view.candidates.at(-1)
   const reviewId = candidate && !block ? await reviewed(store, tx, ctx, candidate) : undefined
+  const target = rollbackTarget(env.history, env.live)
+  // Recheck the exact source and restore version. A new draft or an old
+  // publish approval is never a substitute for this pair.
+  async function checkVersion(row: Delivery) {
+    const version = view.candidates.find(
+      (c) => c.id === row.data.candidate.id && c.digest === row.data.candidate.digest,
+    )
+    if (!version || block) return
+    const approved = await reviewed(store, tx, ctx, version)
+    if (approved === row.data.reviewId) return approved
+  }
+  const restoreReview =
+    target && env.live && (await checkVersion(env.live)) ? await checkVersion(target) : undefined
   const plan = planRelease({
     owner,
     mode: project.mode,
@@ -69,6 +84,7 @@ async function evaluate(store: Store, tx: Transaction, ctx: Context) {
     block,
     candidate: candidate && reference(candidate),
     reviewId,
+    rollback: target && { target, reviewId: restoreReview },
     ...env,
   })
   return { ...plan, history: env.history }

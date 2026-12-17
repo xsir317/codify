@@ -21,6 +21,7 @@ export interface ReleaseContext {
   test?: Delivery
   live?: Delivery
   history: Delivery[]
+  rollback?: { target: Delivery; reviewId?: string }
 }
 
 function publicHistory(history: Delivery[]): ReleaseRecord[] {
@@ -74,7 +75,10 @@ export function planRelease(input: ReleaseContext) {
   }
   const orders: Partial<Record<MockAction, Order>> = {}
   function offer(action: MockAction, reason: string | undefined) {
-    if (reason || !candidate || !reviewId) {
+    const restore = action === 'ROLLBACK' ? input.rollback : undefined
+    const target = restore?.target.data.candidate ?? candidate
+    const review = restore ? restore.reviewId : reviewId
+    if (reason || !target || !review) {
       actions[action] = { reason }
       return
     }
@@ -88,21 +92,32 @@ export function planRelease(input: ReleaseContext) {
       actorName: owner.name,
       roleVersion: owner.version,
       action,
-      candidate,
-      reviewId,
+      candidate: target,
+      reviewId: review,
       testGeneration: test.generation,
       liveGeneration: live.generation,
       previousAttempt: history.at(-1)?.id ?? null,
       ...(action === 'PUBLISH' && input.test ? { testId: input.test.id } : {}),
       ...(action !== 'DEPLOY_TEST' && input.live ? { previousLiveId: input.live.id } : {}),
+      ...(restore ? { rollbackTargetId: restore.target.id } : {}),
     }
     orders[action] = order
-    actions[action] = { binding: digest(order), target: candidate.number }
+    actions[action] = { binding: digest(order), target: target.number }
   }
   offer(
     'DEPLOY_TEST',
     block ?? (!grants.deploy ? '当前身份没有模拟提测权。' : tested ? '本版已提交测试。' : undefined),
   )
+  if (input.rollback)
+    offer(
+      'ROLLBACK',
+      input.block ??
+        (!grants.rollback
+          ? '当前身份没有模拟回滚权。'
+          : !input.rollback.reviewId
+            ? '请先核对当前线上与恢复目标的技术风险。'
+            : undefined),
+    )
   const brandRequired = workflows[mode].steps.some((step) => step === 'REQUEST_BRAND')
   offer(
     'PUBLISH',

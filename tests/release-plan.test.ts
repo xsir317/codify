@@ -80,3 +80,33 @@ test('FLOW-06 缺少评审、提测和发布权限各自限制动作', () => {
   assert.match(state.view.actions.PUBLISH.reason!, /发布权/)
   assert.equal(state.orders.PUBLISH, undefined)
 })
+test('FLOW-07 回滚单独核对线上来源、恢复目标、权限和证据，不依赖最新草稿的测试资格', () => {
+  const deploy1 = receipt(planRelease(initial).orders.DEPLOY_TEST!, 1)
+  const live1 = receipt(
+    planRelease({ ...initial, test: deploy1, history: [deploy1] }).orders.PUBLISH!,
+    1,
+  )
+  const second = {
+    ...initial,
+    candidate: { ...initial.candidate!, id: 'second', digest: 'def', number: 2 },
+    test: deploy1,
+    live: live1,
+    history: [deploy1, live1],
+  }
+  const deploy2 = receipt(planRelease(second).orders.DEPLOY_TEST!, 2)
+  const live2 = receipt(planRelease({ ...second, test: deploy2 }).orders.PUBLISH!, 2)
+  const env = {
+    ...second,
+    live: live2,
+    test: deploy2,
+    history: [deploy1, live1, deploy2, live2],
+    rollback: { target: live1, reviewId: 'approved' },
+  }
+  const allowed = planRelease(env)
+  assert.equal(allowed.orders.ROLLBACK?.candidate.number, 1)
+  assert.equal(allowed.orders.ROLLBACK?.previousLiveId, live2.id)
+  assert.equal(allowed.orders.ROLLBACK?.rollbackTargetId, live1.id)
+  assert.equal(planRelease({ ...env, owner: demoRoles.lin }).orders.ROLLBACK, undefined)
+  assert.equal(planRelease({ ...env, block: '技术暂停' }).orders.ROLLBACK, undefined)
+  assert.equal(planRelease({ ...env, rollback: undefined }).orders.ROLLBACK, undefined)
+})
