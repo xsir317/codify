@@ -1,6 +1,6 @@
 # Codify 文档索引
 
-**v0.1 · 多轮工作台已完成设计，尚未实现。** 先读 [04 工作台交互](specs/04-UI-AND-WORKFLOWS.md)，再看 [M4-01](BACKLOG.md#m4-多轮工作台)。[本机演示](LOCAL-DEMO.md)记录 M1 至 M3 的运行结果。
+**v0.1 · M1 至 M5 已完成本机样本验证。** 从[本机演示](LOCAL-DEMO.md)开始，按[工作台交互](specs/04-UI-AND-WORKFLOWS.md)体验多轮修改、主动关闭与模拟交付。实现记录和剩余试点见 [Backlog](BACKLOG.md)。
 
 ## 本轮更新
 

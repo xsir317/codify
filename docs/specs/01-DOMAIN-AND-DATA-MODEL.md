@@ -1,6 +1,17 @@
 # 01 · 领域模型、数据与接口契约
 
-**v0.1 目标契约 · 待实现部分为 M4 多轮工作与 M5 模拟交付。** M1 至 M3 的[本机演示](../LOCAL-DEMO.md)按单轮任务运行，已有只读排障、修订、人工裁决、本机特性分支和模拟 PR。下文描述下一阶段的逻辑对象与约束。具体表名和接口是建议，存量数据衔接见第 4 节。
+**v0.1 目标契约。** M4、M5 已在[本机演示](../LOCAL-DEMO.md)用合成样本验证。下文表名和接口描述逻辑职责，运行中的名称以[工作台接口](../../apps/control-plane/src/threads.ts)、[交付接口](../../apps/control-plane/src/releases.ts)与[共享类型](../../packages/shared/src/threads.ts)为准。
+
+**本机实现与存量兼容。** `threads` 保存整段任务、消息及关闭状态。每轮需要真实执行的工作继续使用 `tasks`、修订、尝试、事件及预警。纯讨论不派单。候选 ID 取已核验的尝试 ID，补丁按当前权限投影。脱敏后的页面预览仅渲染登记字段。存量任务用原 ID 关联到首轮，旧链接和本地 PR 仍可核对。模拟环境变更、回执和额外验收分别由 `mock_effects`、`mock_releases` 和 `brand_checkpoints` 记录。
+
+| 本机接口（前缀 `/api`） | 用途 |
+| --- | --- |
+| `GET /threads`、`POST /threads`、`GET /threads/:id` | 本人近期对话、创建、恢复。创建时提交 `project`、`text`、`clientMessageId`，可用 `sourceId` 关联已关闭的同项目对话 |
+| `POST /threads/:id/messages`、`/close`、`/recheck` | 消息带客户端 UUID 和会话版本，重复提交不重复执行。关闭和重评也校验版本，重评还要核对候选 ID |
+| `GET/POST /threads/:id/releases` | 查询各操作、缺失条件和模拟回执。提交携带 `action` 和服务端计算的 `binding`。发布和回滚还须本人确认 |
+| `GET /threads/:id/releases/:deliveryId/test` | 核对实际部署代次，仅返回当前获准的模拟测试效果 |
+| `GET /checkpoints`、`POST /threads/:id/checkpoints/brand` | 指定人员查看联名项目待办并核对本次部署，不能读取原对话和补丁 |
+| `/tasks/:id` 及其子路径 | 保留按轮次执行的范围确认、修订、补证、停止和本地 PR 流程。交付必须针对本对话当前候选。旧单次样本在「演示与测试」 |
 
 ## 1. 谁在决定什么
 
