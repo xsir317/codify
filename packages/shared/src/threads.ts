@@ -18,6 +18,7 @@ export interface ThreadSummary {
   sourceId?: string
 }
 export interface ThreadTurn {
+  agent?: import('./agent.ts').AgentTurnView
   clientMessageId: string
   text: string
   answer: string
@@ -37,6 +38,7 @@ export interface CandidateView {
   at: string
 }
 export interface ThreadView extends ThreadSummary {
+  agent?: import('./agent-catalog.ts').AgentOptions
   conflict?: { messageId: string; selectable: boolean }
   baseline?: string
   integrated?: boolean

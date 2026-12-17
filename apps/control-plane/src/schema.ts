@@ -131,3 +131,22 @@ export const mockAgentSessions = pgTable('mock_agent_sessions', {
   turns: integer().notNull(),
   lastMessageId: uuid('last_message_id').notNull(),
 })
+
+export const agentSettings = pgTable('agent_settings', {
+  projectId: text('project_id')
+    .primaryKey()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  data: jsonb().$type<import('../../../packages/shared/src/agent-catalog.ts').AgentSettings>().notNull(),
+})
+export const agentFiles = pgTable('agent_files', {
+  id: uuid().primaryKey(),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  actorId: text('actor_id').notNull(),
+  roleVersion: integer('role_version').notNull(),
+  threadId: uuid('thread_id').references(() => threads.id, { onDelete: 'cascade' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  data: jsonb().$type<import('../../../packages/shared/src/agent-files.ts').AgentFile>().notNull(),
+  content: text().notNull(),
+})
