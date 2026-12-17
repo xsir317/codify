@@ -30,13 +30,17 @@ export type HandoffAction =
   | ({ action: 'EDIT' } & z.infer<typeof draftInput>)
 export const senderOnly = (action: HandoffAction['action']) =>
   ['EDIT', 'SEND', 'WITHDRAW'].includes(action)
-export function createDraft(id: string = randomUUID()): Handoff {
+export function createDraft(id: string = randomUUID(), topic?: Handoff['topic']): Handoff {
   return {
     id,
     version: 1,
     status: 'DRAFT',
     recipient: 'alice',
-    proposal: '请评估冬日活动的折扣能否由八折改为七五折，并反馈计价规则的处理结果。',
+    ...(topic ? { topic } : {}),
+    proposal:
+      topic === 'dependency'
+        ? '现有 CSV 无法在一个文件中导出多个工作表。请评估共用导出服务，或决定是否引入 ExcelJS 及其版本，并安排项目维护人员核验兼容性、更新清单和锁文件。'
+        : '请评估冬日活动的折扣能否由八折改为七五折，并反馈计价规则的处理结果。',
   }
 }
 export function changeHandoff(
@@ -64,6 +68,11 @@ export function changeHandoff(
       if (previous.status === 'SENT') return { ...next, status: 'DECLINED', feedback: input.feedback }
       break
     case 'ACCEPT':
+      if (previous.topic === 'dependency') {
+        if (previous.status === 'SENT' && !childId)
+          return { ...next, status: 'ACCEPTED', approval: input.instruction }
+        break
+      }
       if (previous.status === 'SENT' && childId) return { ...next, status: 'ACCEPTED', childId }
       break
     case 'FINISH':
@@ -71,7 +80,7 @@ export function changeHandoff(
         return { ...next, status: 'DONE', feedback: input.feedback }
       break
     case 'EXTERNAL':
-      if (previous.status === 'SENT')
+      if (previous.status === (previous.topic === 'dependency' ? 'ACCEPTED' : 'SENT'))
         return { ...next, status: 'DONE', feedback: input.feedback, reference: input.reference }
   }
   throw new Error('当前状态不支持本次交接操作')

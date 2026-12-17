@@ -16,6 +16,7 @@ export const titles: Record<CreateRequest['kind'], string> = {
   dedupe: '避免连续点击重复请求',
   mixed: '改按钮和计价',
   price: '修改计价规则',
+  dependency: '新增导出依赖',
   regional: '小范围活动',
   global: '开放全球活动',
   realtime: '展示实时库存',
@@ -27,6 +28,7 @@ export const titles: Record<CreateRequest['kind'], string> = {
 }
 export type Member = { actorId: string; name: string; title: string }
 export interface SessionInfo extends Member {
+  setup?: { version: number; environmentVersion: number; guide: string }
   project: { id: string; name: string }
   scope: GitScope
   allowed: Work['kind'][]

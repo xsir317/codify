@@ -15,6 +15,16 @@ const labels = {
 function label(status: Handoff['status'], archived: boolean) {
   return archived && status === 'SENT' ? '已发送，未接手' : labels[status]
 }
+function heading(h: Handoff) {
+  return h.topic === 'dependency' ? '引入导出依赖' : '计价需求'
+}
+function progress(h: Handoff, archived: boolean) {
+  if (h.topic === 'dependency') {
+    if (h.status === 'ACCEPTED') return '已同意，等待项目更新'
+    if (h.status === 'DONE') return '已登记结果，需同步验证'
+  }
+  return label(h.status, archived)
+}
 export function Proposal({
   value: h,
   readOnly = false,
@@ -28,6 +38,7 @@ export function Proposal({
   const [confirm, show] = useState<'SEND' | 'WITHDRAW'>()
   const changed = text.trim() !== h.proposal
   const draft = h.status === 'DRAFT'
+  const dependency = h.topic === 'dependency'
   async function act(action: 'SEND' | 'WITHDRAW' | 'EDIT') {
     wait(true)
     fail('')
@@ -45,10 +56,16 @@ export function Proposal({
   }
   return (
     <section className="panel review-form">
-      <h3>计价需求 · {label(h.status, readOnly)}</h3>
+      <h3>
+        {heading(h)} · {progress(h, readOnly)}
+      </h3>
       {draft && !readOnly ? (
         <>
-          <p>建议由 Alice 接手。确认页面范围不会发送计价需求。</p>
+          <p>
+            {dependency
+              ? '请项目技术负责人 Alice 决定是否引入。工作 Agent 不能自行更改依赖。'
+              : '建议由 Alice 接手。确认页面范围不会发送计价需求。'}
+          </p>
           <label>
             交接说明
             <textarea maxLength={500} value={text} onChange={(e) => write(e.target.value)} />
@@ -59,6 +76,10 @@ export function Proposal({
         <>
           <p>{h.proposal}</p>
           {h.sentAt && <small>已于 {date(h.sentAt)} 发送给 Alice · 可在「协作请求」查看进度。</small>}
+          {h.approval && <p>同意方案 · {h.approval}</p>}
+          {dependency && h.status === 'DONE' && (
+            <p>请在对话中发送「同步主干」，核实项目依赖和安装结果。</p>
+          )}
           {h.feedback && (
             <>
               <h4>Alice 的反馈</h4>
@@ -96,7 +117,13 @@ export function Proposal({
       )}
       {!readOnly && confirm && (
         <Modal
-          title={confirm === 'SEND' ? '发给 Alice · 计价模块' : '撤回交接'}
+          title={
+            confirm === 'SEND'
+              ? dependency
+                ? '发给 Alice · 新增依赖'
+                : '发给 Alice · 计价模块'
+              : '撤回交接'
+          }
           close={() => show(undefined)}
         >
           <p>{h.proposal}</p>
@@ -147,6 +174,7 @@ function Card({
   }
   const accept = action === 'ACCEPT'
   const external = action === 'EXTERNAL'
+  const dependency = item.topic === 'dependency'
   const respond = !item.mine && !item.archived
   async function submit() {
     wait(true)
@@ -169,8 +197,8 @@ function Card({
   return (
     <section className="panel review-form">
       <div className="section-title">
-        <h3>计价需求</h3>
-        <span className="count">{label(item.status, item.archived)}</span>
+        <h3>{heading(item)}</h3>
+        <span className="count">{progress(item, item.archived)}</span>
         <small>#{item.id.slice(0, 8)}</small>
       </div>
       <p>{item.proposal}</p>
@@ -188,6 +216,7 @@ function Card({
           关联任务 <Status value={item.progress} />
         </div>
       )}
+      {item.approval && <p>同意方案 · {item.approval}</p>}
       {item.feedback && <p>{item.feedback}</p>}
       {item.reference && <small>外部记录 · {item.reference}（人工登记）</small>}
       <div className="actions">
@@ -210,15 +239,22 @@ function Card({
             <button className="quiet" onClick={() => select('DECLINE')}>
               退回
             </button>
-            <button className="secondary" onClick={() => select('EXTERNAL')}>
-              已有外部结果
-            </button>
+            {!dependency && (
+              <button className="secondary" onClick={() => select('EXTERNAL')}>
+                已有外部结果
+              </button>
+            )}
             <button className="primary" onClick={() => select('ACCEPT')}>
-              接手
+              {dependency ? '同意引入' : '接手'}
             </button>
           </>
         )}
-        {respond && item.status === 'ACCEPTED' && (
+        {respond && item.status === 'ACCEPTED' && dependency && (
+          <button className="secondary" onClick={() => select('EXTERNAL')}>
+            登记维护结果
+          </button>
+        )}
+        {respond && item.status === 'ACCEPTED' && !dependency && (
           <button
             className="primary"
             disabled={
@@ -232,12 +268,17 @@ function Card({
         )}
       </div>
       {respond && action && (
-        <Modal title={accept ? '接手计价需求' : responses[action]} close={close}>
+        <Modal
+          title={accept ? (dependency ? '同意引入依赖' : '接手计价需求') : responses[action]}
+          close={close}
+        >
           <p>{item.proposal}</p>
           <small>
-            {accept
-              ? '使用你自己的权限和目标创建新任务，模拟操作为八折改七五折。'
-              : '反馈将展示给发起人，请勿填写受限信息。反馈不会改变原任务或交付代码。'}
+            {accept && dependency
+              ? '请写明库、版本和后续维护安排。确认只记录决定，不改代码或权限。项目更新后请另行登记结果。'
+              : accept
+                ? '使用你自己的权限和目标创建新任务，模拟操作为八折改七五折。'
+                : '反馈将展示给发起人，请勿填写受限信息。反馈不会改变原任务或交付代码。'}
           </small>
           {external && (
             <label>
@@ -251,7 +292,7 @@ function Card({
             </label>
           )}
           <label>
-            {accept ? '我的执行目标' : '反馈给发起人'}
+            {accept ? (dependency ? '同意的引入方案' : '我的执行目标') : '反馈给发起人'}
             <textarea
               maxLength={accept ? 1000 : 500}
               value={text}
@@ -276,7 +317,7 @@ function Card({
                 (external && !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{1,79}$/.test(reference.trim()))
               }
             >
-              {responses[action]}
+              {accept && dependency ? '确认同意' : responses[action]}
             </button>
           </div>
         </Modal>

@@ -119,7 +119,7 @@ export function draft(
       ? result.patch.exitCode === 0
       : result.patch.exitCode !== 0 ||
         !result.patch.changes.length ||
-        result.patch.incremental?.length === 0)
+        (result.patch.incremental?.length === 0 && !attempt.packet.manifest.syncFrom))
   )
     return null
   const scope = reviewer ? diagnosisScope(viewer) : scopeFor(viewer, attempt.packet.work)
@@ -151,6 +151,7 @@ export function canShare(task: Task, owner: Role) {
     task.actorId !== owner.actorId ||
     task.projectId !== owner.projectId ||
     kind === 'mixed' ||
+    kind === 'dependency' ||
     kind === 'production' ||
     workFamily(kind) !== 'page' ||
     !rev.policyVersion.endsWith('.' + owner.version)

@@ -14,8 +14,20 @@ import {
 } from './handoff-state.ts'
 
 export class HandoffDenied extends Error {}
-const canTake = (role?: Role) =>
-  !!role?.active && authorize(role, { kind: 'price', instruction: '' }).decision === 'ALLOW'
+const canTake = (role?: Role, topic?: 'dependency') =>
+  !!role?.active &&
+  (topic === 'dependency'
+    ? !!role.manage
+    : authorize(role, { kind: 'price', instruction: '' }).decision === 'ALLOW')
+const dependencyMessages = {
+  EDIT: '发起人更新了依赖协作草稿',
+  SEND: '已发送给 Alice，等待技术负责人决定',
+  WITHDRAW: '发起人撤回了依赖请求',
+  ACCEPT: 'Alice 已同意引入，等待项目更新。工作 Agent 的权限保持不变。',
+  DECLINE: 'Alice 已退回依赖方案。请查看反馈，决定如何调整需求。',
+  FINISH: '已登记反馈',
+  EXTERNAL: '已登记维护结果。请同步主干，核实依赖是否可用。',
+}
 const messages = {
   EDIT: '发起人更新了私有交接草稿',
   SEND: '发起人已确认发送计价需求给 Alice',
@@ -62,7 +74,13 @@ export function projectHandoff(
       parentId: row.id,
       threadId: row.workflow.chat?.threadId ?? (archived ? row.id : undefined),
     }
-  if (!canTake(viewer) || h.recipient !== viewer.actorId || !h.sentAt || h.status === 'WITHDRAWN') return
+  if (
+    !canTake(viewer, h.topic) ||
+    h.recipient !== viewer.actorId ||
+    !h.sentAt ||
+    h.status === 'WITHDRAWN'
+  )
+    return
   return { ...h, mine: false, archived }
 }
 
@@ -70,7 +88,7 @@ export async function handoffList(store: Store, actor: Role): Promise<HandoffIte
   return store.db.transaction(async (tx) => {
     const viewer = await store.getRole(actor.projectId, actor.actorId, tx)
     if (!viewer?.active) throw new HandoffDenied()
-    const incoming = canTake(viewer)
+    const incoming = canTake(viewer) || canTake(viewer, 'dependency')
     const rows = await tx
       .select()
       .from(tasks)
@@ -120,10 +138,10 @@ export async function handleHandoff(store: Store, actor: Role, id: string, input
       throw new HandoffDenied()
     if (!sending || input.action === 'SEND') {
       const recipient = await store.getRole(p.id, draft.recipient, tx)
-      if (!canTake(recipient)) throw new HandoffDenied()
+      if (!canTake(recipient, draft.topic)) throw new HandoffDenied()
     }
     let childId: string | undefined
-    if (input.action === 'ACCEPT') {
+    if (input.action === 'ACCEPT' && draft.topic !== 'dependency') {
       if (draft.version !== input.version || draft.status !== 'SENT') throw new Error('提案已变化')
       const child = await submitIn(
         tx,
@@ -143,7 +161,7 @@ export async function handleHandoff(store: Store, actor: Role, id: string, input
     }
     const updated = changeHandoff(draft, sending ? 'sender' : 'recipient', input, childId)
     task.workflow.handoff = updated
-    note(task, messages[input.action], 'human')
+    note(task, (draft.topic === 'dependency' ? dependencyMessages : messages)[input.action], 'human')
     return sending ? senderView(updated) : updated
   })
 }
