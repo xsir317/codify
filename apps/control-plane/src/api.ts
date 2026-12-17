@@ -36,7 +36,12 @@ const taskInput = z.strictObject({
   instruction: z.string().trim().min(1).max(1000),
 })
 
-export function createApi(store: Store, project: Project, online: () => boolean) {
+export function createApi(
+  store: Store,
+  project: Project,
+  online: () => boolean,
+  resolveMain?: (projectId: string) => Promise<string>,
+) {
   const app = Fastify({ bodyLimit: 32768, logger: false })
   // Deliberately local demo identities. Neither task bodies nor URL parameters
   // can promote a session, and no node credential is accepted here.
@@ -70,7 +75,7 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     )
       throw new ApiError(403, '不接受跨站请求')
   })
-  registerThreads(app, store, member)
+  registerThreads(app, store, member, { online, resolveMain })
   registerRecheck(app, store, member)
   registerReleases(app, store, member)
   app.get('/health', async () => ({ ok: true, runner: online() }))

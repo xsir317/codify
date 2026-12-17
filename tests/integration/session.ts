@@ -8,11 +8,12 @@ import { join } from 'node:path'
 import type { TestContext } from 'node:test'
 import { createFixture } from '../../packages/sample/src/fixture.ts'
 import { broker } from '../../apps/control-plane/src/broker.ts'
-import { runNext } from '../../apps/runner/src/run.ts'
+import { runNext, type Runner } from '../../apps/runner/src/run.ts'
+import { resolveMain } from '../../apps/runner/src/sample-remote.ts'
 import { setup } from './api.ts'
 
 export async function session(t: TestContext) {
-  const env = await setup(t)
+  const env = await setup(t, async (id) => resolveMain(runner, id))
   const { store, project, as } = env
   const root = mkdtempSync(join(tmpdir(), 'codify-session-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
@@ -20,7 +21,7 @@ export async function session(t: TestContext) {
   const fixture = createFixture(repo)
   const keys = generateKeyPairSync('ed25519')
   const node = broker(store, project, keys.privateKey)
-  const runner = { repo, fixture, state: root, projectId: project.id, exchange: '/exchange' }
+  const runner: Runner = { repo, fixture, state: root, projectId: project.id, exchange: '/exchange' }
   const link = {
     send: node.handle,
     publicKey: keys.publicKey,

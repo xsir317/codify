@@ -13,6 +13,8 @@ export function carryRestrictions(input: Restriction[]) {
   return [...result.values()]
 }
 export interface ThreadState {
+  freshMain?: true
+  baseline?: { registeredBase: string; sha: string }
   restrictions?: Restriction[]
   status: ThreadSummary['status']
   project: ProjectMode
@@ -39,13 +41,17 @@ export function threadTurns(thread: ThreadState, answers: Map<string, string>): 
     answer: reply ?? answers.get(turn.runId!) ?? '当前无权查看本轮结果。',
   }))
 }
+export const activeStatuses: TaskStatus[] = [
+  'CREATED',
+  'REVIEWING',
+  'QUEUED',
+  'DISPATCHED',
+  'RUNNING',
+  'CHECKING',
+]
 export function closeBarrier(statuses: TaskStatus[], pending = false) {
   if (pending || statuses.includes('DELIVERING')) return '交付尚未结束，请先核对回执。'
-  if (
-    statuses.some((status) =>
-      ['CREATED', 'REVIEWING', 'QUEUED', 'DISPATCHED', 'RUNNING', 'CHECKING'].includes(status),
-    )
-  )
+  if (statuses.some((status) => activeStatuses.includes(status)))
     return '仍有工作在执行，请先停止本轮或等待完成。'
   return ''
 }

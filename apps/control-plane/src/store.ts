@@ -1,4 +1,5 @@
 import { createDraft } from './handoff-state.ts'
+import { agentSessionService } from './agent-sessions.ts'
 import { seedProfile } from './profile.ts'
 import { fileURLToPath } from 'node:url'
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
@@ -14,6 +15,7 @@ export type Transaction = Parameters<Parameters<Store['db']['transaction']>[0]>[
 export function connect(url: string) {
   const client = postgres(url, { max: 8, onnotice: () => {} })
   const db = drizzle(client)
+  const sessions = agentSessionService(db)
   type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
   async function init(project: Project) {
@@ -137,7 +139,23 @@ export function connect(url: string) {
     if (!project || !role) throw new Error('未找到项目或角色')
     const revCount = task.revisions.length
     const seq = task.events.length
+    const before = task.status
     const result = await apply(task, project, role, tx)
+    // Cover all ways to start more Agent work, including approval of an
+    // earlier plan. Reviewing or delivering existing bytes remains possible.
+    const chat = task.workflow.chat
+    const starting =
+      (task.status === 'QUEUED' && !['QUEUED', 'DISPATCHED'].includes(before)) ||
+      task.revisions.length > revCount ||
+      (!['CANCELLED', 'BLOCKED'].includes(task.status) &&
+        before === 'AWAITING_SCOPE' &&
+        !!task.workflow.scope)
+    if (starting) {
+      const threadId = await threadFor(task, tx)
+      if (threadId) await sessions.verify(tx, chat ?? { threadId, project: 'pr' }, role)
+    }
+    if (before === 'RUNNING' && task.status !== 'RUNNING' && chat?.agentSessionRef)
+      await sessions.finish(tx, chat.agentSessionRef)
     await tx
       .update(tasks)
       .set({ status: task.status, version: task.events.length, workflow: task.workflow })
@@ -191,6 +209,7 @@ export function connect(url: string) {
   }
   return {
     init,
+    sessions,
     setTraining,
     db,
     getRole,

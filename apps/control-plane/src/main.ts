@@ -14,11 +14,25 @@ if (registered?.baseCommitSha !== project.baseCommitSha)
   throw new Error('演示基线发生变化，需先核对已有项目')
 const keys = credentials('/state', '/pair')
 const channel = await openChannel(keys, broker(store, project, keys.privateKey).handle, 3443)
-const app = createApi(store, project, channel.online)
+const app = createApi(store, project, channel.online, channel.resolveMain)
 mountWeb(app)
 await app.listen({ host: '0.0.0.0', port: 3000 })
+let cleaning: Promise<void> | undefined
+function sweep() {
+  cleaning ??= store.sessions
+    .sweep(project.id, channel.online())
+    .catch(() => console.error('工作会话清理未完成，将在下一轮重试'))
+    .finally(() => {
+      cleaning = undefined
+    })
+}
+sweep()
+const timer = setInterval(sweep, 60_000)
+timer.unref()
 console.info('Codify · 本地样本控制面已启动')
 process.on('SIGTERM', async () => {
+  clearInterval(timer)
+  await cleaning
   await channel.close()
   await app.close()
   await store.close()

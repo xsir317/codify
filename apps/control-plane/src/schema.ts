@@ -110,3 +110,24 @@ export const threads = pgTable('threads', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
   data: jsonb().$type<ThreadState>().notNull(),
 })
+export const agentSessions = pgTable('agent_sessions', {
+  bindingId: uuid('binding_id').primaryKey(),
+  threadId: uuid('thread_id')
+    .notNull()
+    .references(() => threads.id, { onDelete: 'cascade' }),
+  nativeId: uuid('native_id').notNull().unique(),
+  readScope: text('read_scope').notNull(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }).notNull(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  endReason: text('end_reason').$type<'expired' | 'closed' | 'lost' | 'replaced'>(),
+  cleanedAt: timestamp('cleaned_at', { withTimezone: true }),
+})
+export const mockAgentSessions = pgTable('mock_agent_sessions', {
+  id: uuid().primaryKey(),
+  threadId: uuid('thread_id')
+    .notNull()
+    .references(() => threads.id, { onDelete: 'cascade' }),
+  bindingId: uuid('binding_id').notNull().unique(),
+  turns: integer().notNull(),
+  lastMessageId: uuid('last_message_id').notNull(),
+})

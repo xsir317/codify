@@ -99,8 +99,9 @@ export function broker(store: Store, project: Project, key: KeyObject) {
       if (task.status === 'RUNNING') return { type: 'reconcile', target: targetFor(task) }
       try {
         requireCurrent(task, p, r)
+        if (task.workflow.chat) await store.sessions.verify(tx, task.workflow.chat, r, true)
       } catch {
-        transition(task, 'BLOCKED', '项目权限或基线已变化，停止派单')
+        transition(task, 'BLOCKED', '项目权限、工作会话或基线已变化，停止派单')
         return { type: 'stop' }
       }
       if (task.status === 'QUEUED' || task.status === 'DISPATCHED') await refreshPlan(store, tx, task, r)
@@ -133,6 +134,7 @@ export function broker(store: Store, project: Project, key: KeyObject) {
       const now = Date.now()
       try {
         requireCurrent(task, p, r)
+        if (task.workflow.chat) await store.sessions.verify(tx, task.workflow.chat, r, true)
       } catch {
         requestStop(task, 'revoked', now)
       }

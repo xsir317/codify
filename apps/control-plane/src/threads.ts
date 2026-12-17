@@ -9,6 +9,7 @@ import { ApiError } from './api-error.ts'
 import { threads, tasks as tasksTable } from './schema.ts'
 import type { Store, Transaction } from './store.ts'
 import {
+  activeStatuses,
   appendTurn,
   carryRestrictions,
   closeBarrier,
@@ -17,12 +18,15 @@ import {
   threadTurns,
 } from './thread-state.ts'
 import { interpret } from './chat-input.ts'
+import { recallReply } from './mock-session.ts'
 import { evaluateStep, validGate } from './workflow.ts'
 import { releasePending } from './release-store.ts'
 import { executionBlock } from './release-policy.ts'
 import { candidatesFor, workRequest, runAnswer } from './thread-work.ts'
 import { createTask } from './tasks.ts'
 import { projectTask } from './views.ts'
+
+type RunnerAccess = { online: () => boolean; resolveMain?: (projectId: string) => Promise<string> }
 
 const input = z.strictObject({ clientMessageId: z.uuid(), text: z.string().trim().min(1).max(1000) })
 const newInput = input.extend({ project: z.enum(projectModes), sourceId: z.uuid().optional() })
@@ -104,8 +108,11 @@ export async function threadContext(
     runs: runs.map((r) => r.version),
   })
   const closeReason = closeBarrier(statuses, pending)
+  // A delivery may delay disposal, but cannot reactivate an expired session.
+  const working = statuses.some((status) => activeStatuses.includes(status))
   const view: ThreadView = {
     ...summary(row),
+    session: await store.sessions.view(tx, id, working),
     version,
     turns: threadTurns(state, answers),
     runs,
@@ -113,12 +120,13 @@ export async function threadContext(
     canClose: state.status === 'OPEN' && !closeReason,
     closeReason: closeReason || undefined,
   }
-  return { view, tasks, owner, project, state, writeBlock }
+  return { view, tasks, owner, project, state, writeBlock, working }
 }
 
 async function send(
   store: Store,
   tx: Transaction,
+  runner: RunnerAccess,
   actor: Role,
   id: string,
   body: z.infer<typeof input>,
@@ -130,13 +138,34 @@ async function send(
   if ((state.turns.length > 0 && version !== view.version) || state.status !== 'OPEN')
     throw new ApiError(409, '对话已变化，请刷新后核对')
   if (!owner.canCreate) throw new ApiError(403, '无权发起工作')
+  if (view.session?.status === 'EXPIRED') throw new ApiError(409, '工作会话已过期，请新开关联对话。')
   const plan = interpret(body.text)
-  const work = workRequest(plan, ctx)
+  const session = plan.intent
+    ? undefined
+    : await store.sessions.receive(tx, id, owner, body.clientMessageId, ctx.working, runner.online())
+  const pinned = state.baseline
+  const work = workRequest(plan, {
+    ...ctx,
+    project: pinned ? { ...project, baseCommitSha: pinned.sha } : project,
+  })
   if ('kind' in work) {
     const task = createTask(project, owner, { kind: work.kind, instruction: body.text })
+    if (state.freshMain && task.revisions[0]!.access?.work) {
+      if (!state.baseline) {
+        const sha = await runner.resolveMain?.(project.id).catch(() => undefined)
+        if (!sha || !/^[a-f0-9]{40}$/.test(sha))
+          throw new ApiError(503, '暂时无法核实最新 main，请稍后重试。')
+        state.baseline = { registeredBase: project.baseCommitSha, sha }
+      }
+      if (state.baseline.registeredBase !== project.baseCommitSha)
+        throw new ApiError(409, '项目登记的基线已变化，请重新核对。')
+      task.revisions[0]!.baseCommitSha = state.baseline.sha
+    }
     task.workflow.chat = {
       threadId: id,
       project: state.project,
+      agentSessionRef: session!.bindingId,
+      ...(state.baseline && { registeredBase: state.baseline.registeredBase }),
       ...(work.parent && { parent: work.parent }),
     }
     if (task.status === 'REVIEWING') {
@@ -157,7 +186,10 @@ async function send(
     }
     await store.insert(tx, task)
     appendTurn(state, body, { runId: task.id })
-  } else appendTurn(state, body, work)
+  } else {
+    const recalled = session && recallReply(state, body.text, session.previousId)
+    appendTurn(state, body, recalled ? { reply: recalled } : work)
+  }
   await tx.update(threads).set({ data: state, updatedAt: new Date() }).where(eq(threads.id, id))
   return (await threadContext(store, tx, actor, id, false)).view
 }
@@ -166,16 +198,23 @@ export function registerThreads(
   app: FastifyInstance,
   store: Store,
   member: (req: FastifyRequest) => Promise<Role>,
+  runner: RunnerAccess,
 ) {
   app.get('/api/threads', async (req) => {
     const actor = await member(req)
-    const rows = await store.db
-      .select()
-      .from(threads)
-      .where(owned(actor))
-      .orderBy(desc(threads.updatedAt))
-      .limit(100)
-    return rows.map(summary)
+    return store.db.transaction(
+      async (tx) => {
+        const rows = await tx
+          .select()
+          .from(threads)
+          .where(owned(actor))
+          .orderBy(desc(threads.updatedAt))
+          .limit(100)
+        const sessions = await store.sessions.summaries(tx, rows)
+        return rows.map((row) => ({ ...summary(row), session: sessions.get(row.id) }))
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    )
   })
   app.post('/api/threads', async (req, reply) => {
     const actor = await member(req)
@@ -185,9 +224,11 @@ export function registerThreads(
       const firstMessage = body.clientMessageId
       const data = startThread(body.project, body.sourceId)
       if (body.sourceId) {
-        const original = await threadContext(store, tx, actor, body.sourceId, false)
-        if (original.state.status !== 'CLOSED' || original.state.project !== body.project)
-          throw new ApiError(409, '只能关联同项目中已关闭的对话')
+        const original = await threadContext(store, tx, actor, body.sourceId, true)
+        const expired = original.view.session?.status === 'EXPIRED'
+        if ((!expired && original.state.status !== 'CLOSED') || original.state.project !== body.project)
+          throw new ApiError(409, '只能关联同项目中已关闭或工作会话已过期的对话')
+        if (expired || original.state.freshMain) data.freshMain = true
         data.restrictions = carryRestrictions([
           ...(original.state.restrictions ?? []),
           ...original.tasks.flatMap((t) => t.workflow.holds ?? []),
@@ -220,7 +261,7 @@ export function registerThreads(
           throw new ApiError(409, '首条消息不一致')
         return (await threadContext(store, tx, actor, old.id, true)).view
       }
-      return send(store, tx, actor, id, body)
+      return send(store, tx, runner, actor, id, body)
     })
     return reply.code(201).send(view)
   })
@@ -241,6 +282,7 @@ export function registerThreads(
       if (view.version !== version || !view.canClose)
         throw new ApiError(409, view.closeReason ?? '对话已变化，请刷新后再关闭')
       state.status = 'CLOSED'
+      await store.sessions.close(tx, id, runner.online())
       await tx.update(threads).set({ data: state, updatedAt: new Date() }).where(eq(threads.id, id))
       // Keep the original status, receipts and holds. Legacy mutation routes lock the same run row.
       for (const task of tasks)
@@ -254,6 +296,8 @@ export function registerThreads(
   app.post('/api/threads/:id/messages', async (req) => {
     const actor = await member(req)
     const body = messageInput.parse(req.body)
-    return store.db.transaction((tx) => send(store, tx, actor, threadId(req), body, body.version))
+    return store.db.transaction((tx) =>
+      send(store, tx, runner, actor, threadId(req), body, body.version),
+    )
   })
 }
