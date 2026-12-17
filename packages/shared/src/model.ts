@@ -24,6 +24,8 @@ export interface Role {
   mock?: { deploy: boolean; publish: boolean; rollback: boolean; checkpoint?: boolean }
   manage?: boolean
   testEvidence?: boolean
+  demoTestRead?: boolean
+  demoTestRevision?: number
   decide?: string[]
   decideOwn?: string[]
   contextRead?: string[]
