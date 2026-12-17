@@ -23,7 +23,7 @@ import { Share, PatchPanel } from './patch.tsx'
 import { Versions, VersionDialog, type Inspect } from './versions.tsx'
 import { Environment, NextStep, Receipt, useRelease } from './releases.tsx'
 import type { ReleaseRecord } from '../../../packages/shared/src/releases.ts'
-import { draftAfterAction, retryId } from './agent-editor.ts'
+import { answerLabel, draftAfterAction, editorDelivery, retryId } from './agent-editor.ts'
 import { AgentControls, DraftMaterials, useAgentInput } from './agent-composer.tsx'
 import {
   AgentActivity,
@@ -62,6 +62,11 @@ const examples = [
   '检查开发环境',
   '排查测试账号活动资格',
   '导出多工作表 Excel',
+]
+const pageExamples = [
+  '活动页的标题和按钮文案是什么？先不修改。',
+  '把活动页标题改为「暖冬特惠」',
+  '把按钮文案改为「查询库存」',
 ]
 const running = (run: TaskView) =>
   ['CREATED', 'REVIEWING', 'QUEUED', 'DISPATCHED', 'RUNNING', 'CHECKING', 'DELIVERING'].includes(
@@ -175,6 +180,7 @@ function Messages({
     >
       {thread.turns.map((turn, index) => {
         const run = thread.runs.find((r) => r.id === turn.runId)
+        const [author, mode] = answerLabel(turn.agent, !!run)
         const until = thread.turns[index + 1]?.at
         return (
           <article className="exchange" key={turn.clientMessageId}>
@@ -186,7 +192,7 @@ function Messages({
             <div className="answer">
               <b>
                 <Mark />
-                {turn.agent || run ? '工作 AI' : 'Codify'} <small>模拟</small>
+                {author} <small>{mode}</small>
               </b>
               {turn.answer && turn.answer !== turn.agent?.question?.text && <p>{turn.answer}</p>}
               {turn.agent && <AgentDetails agent={turn.agent} options={thread.agent} onAnswer={act} />}
@@ -261,6 +267,19 @@ export function Chat({ id, me, open }: ChatProps) {
   const working = currentAgent(thread)
   const inProgress = !!active || !!working
   const materials = useAgentInput(!id || linking, thread?.agent, fail)
+  const [draftFor, setDraftFor] = useState<string>()
+  const delivery = editorDelivery(
+    materials.options,
+    snapshot?.project ?? project,
+    draftFor,
+    linking && snapshot?.session?.status === 'EXPIRED',
+  )
+  const external = materials.options?.external
+  const sendBlocked = materials.blocked || !!delivery.reason || delivery.confirm
+  useEffect(() => {
+    if (!text.trim()) setDraftFor(undefined)
+    else if (draftFor === undefined) setDraftFor(delivery.destination)
+  }, [text, draftFor, delivery.destination])
   const closed = thread?.status === 'CLOSED'
   const expired = !closed && thread?.session?.status === 'EXPIRED'
   const candidate = thread?.integrated ? undefined : thread?.candidates.at(-1)
@@ -346,12 +365,12 @@ export function Chat({ id, me, open }: ChatProps) {
   }, [id, busy])
   async function send(action?: string) {
     const value = action ?? text.trim()
-    if (locked || !value || inProgress || closed || expired || (!action && materials.blocked)) return
+    if (locked || !value || inProgress || closed || expired || (!action && sendBlocked)) return
     wait(true)
     fail('')
     try {
       // Controls such as main synchronization must not submit the user's draft.
-      const extras = action ? {} : await materials.prepare()
+      const extras = action ? {} : { ...delivery.payload, ...(await materials.prepare()) }
       const intent = retryId(pending.current, {
         project: snapshot?.project ?? project,
         source: snapshot?.id,
@@ -445,13 +464,19 @@ export function Chat({ id, me, open }: ChatProps) {
           <h1>新开关联对话</h1>
           <p className="subtext">
             请重新说明需求。发送首条消息后，系统会创建新任务，重新核对权限、基线和原有限制。
-            {snapshot.session?.status === 'EXPIRED' && '开发将从最新的 main 开始。'}
+            {!external && snapshot.session?.status === 'EXPIRED' && '开发将从最新的 main 开始。'}
           </p>
         </div>
       ) : !thread ? (
         <div className="welcome">
           <h1>今天想解决什么问题？</h1>
-          <p className="subtext">直接提问或描述改动。工作 AI 仅模拟活动页开发。</p>
+          <p className="subtext">
+            {!materials.options
+              ? '正在读取工作 AI 配置…'
+              : external
+                ? '在普通活动页里讨论方案，或直接指定新的标题或按钮文案。提测、上线和回滚均为模拟。'
+                : '直接提问或描述改动。工作 AI 仅模拟活动页开发。'}
+          </p>
           <label className="switch-project">
             <FolderGit2 size={16} />
             项目
@@ -491,16 +516,18 @@ export function Chat({ id, me, open }: ChatProps) {
             </div>
             {!expired && !closed && (
               <div className="work-controls">
-                <button
-                  type="button"
-                  className="quiet main-action"
-                  onClick={() => setShowMain(true)}
-                  aria-label="主干与环境"
-                  title="主干与环境"
-                  disabled={locked}
-                >
-                  <GitBranch size={16} /> <span>主干与环境</span>
-                </button>
+                {!external && (
+                  <button
+                    type="button"
+                    className="quiet main-action"
+                    onClick={() => setShowMain(true)}
+                    aria-label="主干与环境"
+                    title="主干与环境"
+                    disabled={locked}
+                  >
+                    <GitBranch size={16} /> <span>主干与环境</span>
+                  </button>
+                )}
                 {closeButton}
               </div>
             )}
@@ -731,6 +758,28 @@ export function Chat({ id, me, open }: ChatProps) {
               void send()
             }}
           >
+            {external && (
+              <div className="external-destination">
+                消息和示例页面将发往 <b>{delivery.destination}</b>。请只使用合成内容。
+              </div>
+            )}
+            {delivery.reason && !inProgress && (
+              <div className="agent-block" role="status">
+                {delivery.reason}
+              </div>
+            )}
+            {delivery.confirm && !delivery.reason && (
+              <div className="agent-block" role="alert">
+                工作 AI 已变更。请核对草稿和接收方。
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => setDraftFor(delivery.destination)}
+                >
+                  确认使用 {delivery.destination}
+                </button>
+              </div>
+            )}
             <DraftMaterials draft={materials} disabled={locked} />
             <textarea
               aria-label="消息"
@@ -743,11 +792,15 @@ export function Chat({ id, me, open }: ChatProps) {
               placeholder={
                 linking
                   ? '说明这次希望解决的问题…'
-                  : working?.status === 'running'
-                    ? '输入补充要求或下一轮的消息…'
-                    : thread
-                      ? '继续讨论或安排下一步…'
-                      : '例如，活动页的库存为什么更新得慢？'
+                  : external
+                    ? inProgress
+                      ? '可以先写草稿，本轮结束后再发送…'
+                      : '例如，把活动页标题改为「暖冬特惠」'
+                    : working?.status === 'running'
+                      ? '输入补充要求或下一轮的消息…'
+                      : thread
+                        ? '继续讨论或安排下一步…'
+                        : '例如，活动页的库存为什么更新得慢？'
               }
               onKeyDown={(e) => {
                 if (
@@ -765,9 +818,11 @@ export function Chat({ id, me, open }: ChatProps) {
               <div className="engine">
                 <Terminal size={16} />
                 <b>工作 AI</b>
-                <span>模拟</span>
+                {materials.selected && (
+                  <span>{external ? '真实模型 · ' + materials.selected.model.label : '模拟'}</span>
+                )}
               </div>
-              {working?.status === 'running' && thread?.agent ? (
+              {!external && working?.status === 'running' && thread?.agent ? (
                 <AgentDuringRun
                   agent={working}
                   options={thread.agent}
@@ -778,11 +833,17 @@ export function Chat({ id, me, open }: ChatProps) {
               ) : (
                 <>
                   {!working && <AgentControls draft={materials} disabled={locked || inProgress} />}
-                  <small>{inProgress ? '本轮结束后可以发送' : 'Shift + Enter 换行'}</small>
+                  <small>
+                    {inProgress
+                      ? '本轮结束后可以发送'
+                      : external
+                        ? '仅支持单行消息'
+                        : 'Shift + Enter 换行'}
+                  </small>
                   <button
                     className="primary"
                     aria-label="发送"
-                    disabled={inProgress || locked || !text.trim() || materials.blocked}
+                    disabled={inProgress || locked || !text.trim() || sendBlocked}
                   >
                     {busy && !working ? '发送中' : '发送'}
                     <ArrowUp size={16} />
@@ -803,10 +864,13 @@ export function Chat({ id, me, open }: ChatProps) {
                 <span>完整体验模拟提测、发布和回滚请切换为米娅。</span>
               )}
             </div>
-            <div className="examples">
-              <small>试试这样问</small>
-              {[...examples, ...(materials.options?.capabilities.artifacts ? ['生成活动报表'] : [])].map(
-                (example) => (
+            {materials.options && (
+              <div className="examples">
+                <small>试试这样问</small>
+                {(external
+                  ? pageExamples
+                  : [...examples, ...(materials.options?.capabilities.artifacts ? ['生成活动报表'] : [])]
+                ).map((example) => (
                   <button
                     key={example}
                     disabled={busy}
@@ -817,9 +881,9 @@ export function Chat({ id, me, open }: ChatProps) {
                   >
                     {example}
                   </button>
-                ),
-              )}
-            </div>
+                ))}
+              </div>
+            )}
           </>
         )}
       </div>

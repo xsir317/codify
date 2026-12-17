@@ -33,3 +33,19 @@
 .agent-settings p[role] {
   font-size: 13px;
 }
+.agent-settings .external-info {
+  background: var(--soft);
+  border-radius: 10px;
+  margin-bottom: 14px;
+  padding: 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.external-info small {
+  display: inline-block;
+  margin-left: 8px;
+}
+.external-info p {
+  color: var(--sub);
+  margin-top: 6px;
+}

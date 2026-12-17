@@ -23,7 +23,7 @@ export function Preview({ page }: { page: PagePreview }) {
       </div>
       <div className={'sample-page' + (page.compact ? ' sample-compact' : '')}>
         <strong>{page.title}</strong>
-        <span className={page.accent ? 'accent' : ''}>查看库存</span>
+        <span className={page.accent ? 'accent' : ''}>{page.buttonLabel ?? '查看库存'}</span>
         {page.timestampLabel && <small>{page.timestampLabel} 14:32（示例）</small>}
         {page.dedupe && <small>连续点击时复用未完成的请求，静态预览不发起请求。</small>}
       </div>

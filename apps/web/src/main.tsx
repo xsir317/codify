@@ -596,8 +596,8 @@ function Workspace({
               </h3>
               <p className="subtext">{me.project.id} · 本地 Git 样本</p>
               <p>
-                样本含冬日活动页、库存刷新逻辑与计价模块。当前演示连接独立 Docker 工作容器，使用模拟
-                OpenCode，不访问生产系统。
+                样本含冬日活动页、库存刷新逻辑与计价模块。工作 AI 由项目配置，发送前可在输入区确认。
+                Docker 容器独立检查改动。提测和上线仅更新本机模拟记录。
               </p>
               <button className="secondary" onClick={permission}>
                 查看我的权限

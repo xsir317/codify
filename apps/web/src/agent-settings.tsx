@@ -36,6 +36,8 @@ function ModelRules({
         const enabledEfforts = model.efforts.filter((e) => allowed?.efforts.includes(e.id))
         const supported = [
           '文字',
+          c.progress && '进度',
+          c.toolSummary && '工具摘要',
           c.files && '文件',
           c.images && '图片',
           c.textDelta && '分段回复',
@@ -227,6 +229,18 @@ export function AgentSettingsPanel({ project }: { project: string }) {
             </small>
           </label>
         </div>
+        {probe.external && (
+          <div className="external-info">
+            <b>真实工作 AI · {probe.external.destination}</b>
+            <small className={probe.external.online ? 'green' : 'amber'}>
+              {probe.external.online ? '本机桥接已连接' : '本机桥接未连接，请启动后刷新'}
+            </small>
+            <p>
+              成员的消息和活动页样本会发送到此服务，可能产生费用。只开放普通活动页的讨论、标题和按钮文案修改。
+              请仅使用合成内容，提测、上线和回滚仍为模拟。
+            </p>
+          </div>
+        )}
         <ModelRules probe={probe} policy={policy} change={change} />
         <div className="agent-levels">
           <label>

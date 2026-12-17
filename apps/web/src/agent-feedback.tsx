@@ -110,12 +110,13 @@ export function AgentDetails({
               ))}
             </ul>
           )}
+          {agent.external && <span>请求模型 {agent.modelId}</span>}
           <span>实际模型 {model?.label ?? agent.actualModelId ?? '未知'}</span>
           {(agent.effortId || agent.actualEffortId) && (
             <span>思考强度 {effort?.label ?? agent.actualEffortId ?? '未知'}</span>
           )}
           <span>
-            {agent.usage
+            {agent.usage && !agent.external
               ? '模拟用量 · 输入 ' + agent.usage.input + ' / 输出 ' + agent.usage.output + ' 字符'
               : '用量未知'}
           </span>

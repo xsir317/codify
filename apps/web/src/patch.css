@@ -79,6 +79,7 @@
   margin-left: auto;
 }
 .sample-page {
+  overflow-wrap: anywhere;
   display: flex;
   gap: 20px;
   align-items: center;

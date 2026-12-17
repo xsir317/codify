@@ -1,4 +1,6 @@
 import type { AgentChoice, AgentOptions } from '../../../packages/shared/src/agent-catalog.ts'
+import type { AgentTurnView } from '../../../packages/shared/src/agent.ts'
+import type { ProjectMode } from '../../../packages/shared/src/threads.ts'
 import {
   agentFileAccept,
   maxAgentFiles,
@@ -72,4 +74,34 @@ export type AgentOperation =
 export function draftAfterAction(action: AgentOperation['action'], draft: string, queued?: string) {
   if (action === 'steer' || action === 'queue') return ''
   return action === 'answer' ? draft : draft || queued || ''
+}
+
+// A new chat can sit open while the project changes its destination.
+// Require an explicit acknowledgement before sending a local draft to a provider.
+export function editorDelivery(
+  options: Pick<AgentOptions, 'external' | 'settingsVersion'> | undefined,
+  project: ProjectMode,
+  draftDestination?: string,
+  needsFreshMain = false,
+) {
+  const provider = options?.external
+  const destination = provider?.destination ?? ''
+  let reason: string | undefined
+  if (provider) {
+    if (needsFreshMain) reason = '关联过期任务需要最新主干。当前工作 AI 仅开放固定样本，暂不支持此操作。'
+    else if (project !== 'activity')
+      reason = '当前工作 AI 仅接入普通活动页。请选择普通活动页，或请项目负责人切换工作引擎。'
+    else if (!provider.online) reason = '工作 AI 桥接未连接。请启动本机桥接服务，连接恢复后可继续发送。'
+  }
+  return {
+    destination,
+    confirm: !!provider && draftDestination !== undefined && draftDestination !== destination,
+    reason,
+    payload: provider ? { settingsVersion: options.settingsVersion } : {},
+  }
+}
+
+export function answerLabel(agent: Pick<AgentTurnView, 'external'> | undefined, hasRun: boolean) {
+  if (agent?.external) return ['工作 AI', '真实模型'] as const
+  return agent || hasRun ? (['工作 AI', '模拟'] as const) : (['Codify', '平台'] as const)
 }

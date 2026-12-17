@@ -160,6 +160,15 @@
 .agent-block {
   padding: 4px 16px;
 }
+.external-destination {
+  padding: 11px 16px 0;
+  color: var(--sub);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.external-destination b {
+  color: var(--accent);
+}
 .agent-block button {
   text-decoration: underline;
 }
