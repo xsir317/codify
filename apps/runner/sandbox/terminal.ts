@@ -24,6 +24,10 @@ export function developmentTerminal(dir: string, until: number) {
   async function node(...args: string[]): Promise<{ exitCode: number | null; stdout: string }> {
     const stopped = { exitCode: null, stdout: '' }
     if (!active()) return stopped
+    // Node 22.14 needs the explicit TypeScript flag to load the fixture helper.
+    // Never forward the parent's other flags or NODE_OPTIONS.
+    if (process.execArgv.includes('--experimental-strip-types'))
+      args.unshift('--experimental-strip-types')
     return new Promise((resolve) => {
       const child = execFile(
         process.execPath,
