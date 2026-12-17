@@ -13,8 +13,7 @@ import { createFixture } from '../../packages/sample/src/fixture.ts'
 import { runSandbox } from '../../apps/runner/src/sandbox.ts'
 import { digest } from '../../packages/shared/src/sign.ts'
 import { session } from './session.ts'
-import { evaluateStep } from '../../apps/control-plane/src/workflow.ts'
-import { requestDelivery } from '../../apps/control-plane/src/deliveries.ts'
+import type { ThreadView } from '../../packages/shared/src/threads.ts'
 import { sampleRemote } from '../../apps/runner/src/local-delivery.ts'
 import { textGit } from '../../apps/runner/src/git.ts'
 import { sampleReview } from '../gate.ts'
@@ -175,33 +174,37 @@ test('模拟父版本缺失按钮，检查脚本异常不会被当作完成预�
   assert.equal(rows[2]!.exitCode, null)
 })
 test('经控制面、数据库与 Runner 流转后，本地 PR 重建含样式和双击修复的累计版本', async (t) => {
-  const { store, get, run, project, runner } = await session(t)
-  const actor = (await store.getRole(project.id, 'lin'))!
-  const threadId = randomUUID()
-  async function turn(kind: Work['kind'], changes?: Change[]) {
-    const task = createTask(project, actor, { kind, instruction: kind })
-    task.workflow.chat = {
-      threadId,
-      project: 'pr',
-      ...(changes ? { parent: { id: randomUUID(), digest: digest(changes), changes } } : {}),
-    }
-    await store.db.transaction(async (tx) => {
-      await evaluateStep(tx, task, actor)
-      await store.insert(tx, task)
-    })
-    assert.ok(await run())
-    const next = await get(task.id)
-    assert.equal(next.status, 'READY', JSON.stringify(next.events))
-    const result = next.attempts.at(-1)!.result
-    assert.ok(result?.ok && result.patch)
-    return { next, patch: result.patch }
-  }
-  const v1 = await turn('style')
-  const { next, patch } = await turn('dedupe', v1.patch.changes)
+  const { as, get, run, project, runner } = await session(t)
+  const actor = await as('lin')
+  const created = await actor('threads', {
+    project: 'pr',
+    clientMessageId: randomUUID(),
+    text: '修改按钮样式',
+  })
+  assert.equal(created.statusCode, 201, created.body)
+  const path = 'threads/' + created.json().id
+  await run()
+  const first = (await actor(path)).json<ThreadView>()
+  assert.equal(first.candidates.length, 1)
+  const updated = await actor(path + '/messages', {
+    version: first.version,
+    clientMessageId: randomUUID(),
+    text: '修复连续点击出现重复请求',
+  })
+  assert.equal(updated.statusCode, 200, updated.body)
+  await run()
+  const view = (await actor(path)).json<ThreadView>()
+  const next = view.runs.at(-1)!
+  assert.equal(view.candidates.length, 2, JSON.stringify(view.turns))
+  const patch = next.patch!
   assert.equal(patch.incremental?.length, 1)
   assert.equal(patch.changes.length, 2)
   assert.equal(patch.verification?.[0]?.requests, 2)
-  assert.ok(await requestDelivery(store, actor, next.id, next.events.length, next.revisions[0]!.id))
+  const requested = await actor('tasks/' + next.id + '/deliveries', {
+    version: next.version,
+    revisionId: next.revisionId,
+  })
+  assert.equal(requested.statusCode, 202, requested.body)
   await run()
   await run()
   const done = await get(next.id)

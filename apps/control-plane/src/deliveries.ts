@@ -13,7 +13,8 @@ import type { Role, Task, Project } from '../../../packages/shared/src/model.ts'
 import { verifyDispatch, workspaceScope } from '../../../packages/shared/src/dispatch.ts'
 import { digest } from '../../../packages/shared/src/sign.ts'
 import type { DeliveryAction, Reply } from '../../../packages/shared/src/protocol.ts'
-import { tasks } from './schema.ts'
+import { tasks, threads } from './schema.ts'
+import { threadContext } from './threads.ts'
 import type { Store, Transaction } from './store.ts'
 import { draft } from './artifacts.ts'
 import { scopeFor } from './roles.ts'
@@ -72,6 +73,17 @@ export function requestDelivery(
       task.workflow.delivery
     )
       throw new Error('交付条件已变化')
+    // store.change already holds this run's row. A concurrent edit or close
+    // locks the same row before it may advance the conversation.
+    const threadId = task.workflow.chat?.threadId ?? task.id
+    if (
+      task.workflow.chat ||
+      (await tx.select({ id: threads.id }).from(threads).where(eq(threads.id, id)))[0]
+    ) {
+      const { view, writeBlock } = await threadContext(store, tx, owner, threadId, false)
+      if (view.project !== 'pr' || writeBlock || view.candidates.at(-1)?.runId !== task.id)
+        throw new Error('项目流程或候选已变化')
+    }
     const job = buildJob(task, p, owner, randomUUID(), Date.now())
     if (!(await validGate(store, tx, task, owner, 'CHANGE'))) {
       transition(task, 'CHECKING', '交付前重新核对评审依据和裁决权限')

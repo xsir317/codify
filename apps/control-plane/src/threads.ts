@@ -9,6 +9,11 @@ import { ApiError } from './api-error.ts'
 import { threads, tasks as tasksTable } from './schema.ts'
 import type { Store, Transaction } from './store.ts'
 import { appendTurn, closeBarrier, replay, startThread, threadTurns } from './thread-state.ts'
+import { interpret } from './chat-input.ts'
+import { evaluateStep, validGate } from './workflow.ts'
+import { releasePending } from './release-store.ts'
+import { executionBlock } from './release-policy.ts'
+import { candidatesFor, workRequest } from './thread-work.ts'
 import { createTask } from './tasks.ts'
 import { projectTask } from './views.ts'
 
@@ -57,6 +62,25 @@ export async function threadContext(
   const owner = await store.getRole(row.projectId, row.actorId, tx)
   if (!project || !owner?.active) throw new ApiError(403, '访问权限已变化')
   const runs = tasks.map((task) => projectTask(task, owner))
+  const candidates = candidatesFor(tasks, runs)
+  const pending = await releasePending(tx, id)
+  const statuses = runs.map((r) => r.status)
+  const writeBlock =
+    executionBlock(state.status, statuses) ?? (pending ? '交付结果未知，请先核对回执。' : undefined)
+  for (const [index, run] of runs.entries()) {
+    if (state.project !== 'pr' || writeBlock || run.id !== candidates.at(-1)?.runId) {
+      run.canDeliver = false
+      delete run.deliveryPlan
+    }
+    if (
+      (run.canDeliver || run.canDownload) &&
+      !(await validGate(store, tx, tasks[index]!, owner, 'CHANGE'))
+    ) {
+      run.canDownload = false
+      run.recheckDelivery = run.canDeliver
+      run.canDeliver = false
+    }
+  }
   const answers = new Map(
     runs.map((run) => [run.id, run.conclusion || run.events.at(-1)?.message || '正在处理']),
   )
@@ -67,17 +91,17 @@ export async function threadContext(
     owner: owner.version,
     runs: runs.map((r) => r.version),
   })
-  const closeReason = closeBarrier(runs.map((r) => r.status))
+  const closeReason = closeBarrier(statuses, pending)
   const view: ThreadView = {
     ...summary(row),
     version,
     turns: threadTurns(state, answers),
     runs,
-    candidates: [],
+    candidates,
     canClose: state.status === 'OPEN' && !closeReason,
     closeReason: closeReason || undefined,
   }
-  return { view, tasks, owner, project, state }
+  return { view, tasks, owner, project, state, writeBlock }
 }
 
 async function send(
@@ -88,24 +112,25 @@ async function send(
   body: z.infer<typeof input>,
   version?: string,
 ) {
-  const { view, state, owner, project } = await threadContext(store, tx, actor, id, true)
+  const ctx = await threadContext(store, tx, actor, id, true)
+  const { view, state, owner, project } = ctx
   if (replay(state, body)) return view
   if ((state.turns.length > 0 && version !== view.version) || state.status !== 'OPEN')
     throw new ApiError(409, '对话已变化，请刷新后核对')
   if (!owner.canCreate) throw new ApiError(403, '无权发起工作')
-  if (/库存/.test(body.text) && /慢|排查/.test(body.text)) {
-    const task = createTask(project, owner, { kind: 'diagnose', instruction: body.text })
-    task.workflow.chat = { threadId: id, project: state.project }
+  const plan = interpret(body.text)
+  const work = workRequest(plan, ctx)
+  if ('kind' in work) {
+    const task = createTask(project, owner, { kind: work.kind, instruction: body.text })
+    task.workflow.chat = {
+      threadId: id,
+      project: state.project,
+      ...(work.parent && { parent: work.parent }),
+    }
+    if (task.status === 'REVIEWING') await evaluateStep(tx, task, owner)
     await store.insert(tx, task)
     appendTurn(state, body, { runId: task.id })
-  } else
-    appendTurn(state, body, {
-      reply: /下单/.test(body.text)
-        ? '只能核实页面样本。下单时是否再次校验库存，需要后端提供依据。'
-        : /取数/.test(body.text)
-          ? '样本没有运行时数据，无法核实上次成功取数时间。'
-          : '当前模拟样本无法回答，请补充具体目标。',
-    })
+  } else appendTurn(state, body, work)
   await tx.update(threads).set({ data: state, updatedAt: new Date() }).where(eq(threads.id, id))
   return (await threadContext(store, tx, actor, id, false)).view
 }
