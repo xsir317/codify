@@ -25,6 +25,7 @@ import {
   ListChecks,
   PanelLeft,
   Plus,
+  FlaskConical,
   Search,
   ShieldCheck,
   X,
@@ -35,6 +36,7 @@ import { Avatar, Mark, Modal, Status, Tick, date, message, request } from './ui.
 import { Compose } from './compose.tsx'
 import { Detail } from './detail.tsx'
 import './styles.css'
+import { Chat } from './chat.tsx'
 
 type Dialog = 'member' | 'permission' | 'project' | null
 
@@ -137,6 +139,7 @@ function Workspace({
         .catch((e) => setError(message(e)))
   }
   const detail = route.startsWith('task/') ? route.slice(5) : null
+  const thread = route.startsWith('thread/') ? route.slice(7) : undefined
   const open = (path: string) => {
     setDrawer(false)
     setModal(null)
@@ -261,7 +264,7 @@ function Workspace({
         <div className="nav">
           <button className="primary new-task" onClick={() => open('new')}>
             <Plus size={18} />
-            新建任务<kbd>N</kbd>
+            新对话<kbd>N</kbd>
           </button>
           <button className={route === 'tasks' ? 'selected' : ''} onClick={() => open('tasks')}>
             <ListChecks size={18} />
@@ -304,6 +307,10 @@ function Workspace({
               项目设置
             </button>
           )}
+          <button className={route === 'demo' ? 'selected' : ''} onClick={() => open('demo')}>
+            <FlaskConical size={18} />
+            演示与测试
+          </button>
         </div>
         <section className="recents">
           <h4>最近任务</h4>
@@ -364,7 +371,7 @@ function Workspace({
             <Avatar id={me.actorId} name={me.name} />
           </button>
         </header>
-        <main className={detail ? 'wide' : ''}>
+        <main className={detail ? 'wide' : thread ? 'workbench' : ''}>
           {error && (
             <div className="error" role="alert">
               {error}
@@ -382,11 +389,11 @@ function Workspace({
             <Settings me={me} members={members} />
           ) : detail ? (
             task ? (
-              <Detail task={task} back={() => open('new')} />
+              <Detail task={task} back={() => open('demo')} />
             ) : (
               !error && <p className="loading">正在读取任务…</p>
             )
-          ) : (
+          ) : route === 'demo' || route === 'tasks' ? (
             <>
               {route !== 'tasks' && <Compose me={me} onCreate={openTask} permissions={permission} />}
               <TaskList
@@ -396,6 +403,8 @@ function Workspace({
                 more={() => open('tasks')}
               />
             </>
+          ) : (
+            <Chat key={thread} id={thread} me={me} open={open} />
           )}
         </main>
       </div>

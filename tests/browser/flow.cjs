@@ -24,11 +24,12 @@ async function run(modes) {
     const button = (name) => page.getByRole('button', { name, exact: true })
     const shot = (name) => page.screenshot({ path: join(output, name + '.png'), fullPage: true })
     const visible = async (text) => page.getByText(text, { exact: true }).first().waitFor()
-    await page.goto('/')
+    await page.goto('/#demo')
     const switchTo = async (name) => {
       await button('切换演示身份').click()
       await button('切换为 ' + name).click()
       await page.locator('.account b').filter({ hasText: name }).waitFor()
+      await page.goto('/#demo')
       await button('发起任务').waitFor()
     }
     const start = async (name) => {
@@ -335,8 +336,7 @@ async function run(modes) {
       return
     }
     if (modes.includes('scope')) {
-      await button('切换演示身份').click()
-      await button('切换为 林夏').click()
+      await switchTo('林夏')
       await button('改按钮和计价').click()
       await button('发起任务').click()
       await visible('等待范围确认')
@@ -396,8 +396,7 @@ async function run(modes) {
     await visible('排障结论')
     await visible('99707ba')
     await shot('full')
-    await button('切换演示身份').click()
-    await button('切换为 Bob').click()
+    await switchTo('Bob')
     await button('发起任务').click()
     await visible('排障结论')
     assert.ok((await page.locator('main').innerText()).includes('无法确认'))
@@ -408,8 +407,7 @@ async function run(modes) {
     await shot('snapshot-mobile')
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     await page.setViewportSize({ width: 1440, height: 940 })
-    await button('切换演示身份').click()
-    await button('切换为 林夏').click()
+    await switchTo('林夏')
     await button('调整按钮样式').click()
     await button('发起任务').click()
     await visible('改动差异')
