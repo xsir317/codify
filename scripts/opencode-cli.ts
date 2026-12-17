@@ -182,6 +182,34 @@ function parse(raw: string, job: OpenCodeJob, page: string): OpenCodeResult {
   } else if (page !== job.page) return { ok: false, reason: 'invalid' }
   return { ok: true, sessionId, text, tools, page }
 }
+
+// Each binding runs serially. Session exports also contain previous turns and idle
+// markers. Only assistant records after the latest user can attest to this call.
+function verifyModel(result: Extract<OpenCodeResult, { ok: true }>, raw: string): OpenCodeResult {
+  const data: {
+    info?: { id?: string }
+    messages?: Array<{ type: string; model?: { providerID?: string; id?: string } }>
+  } = JSON.parse(raw)
+  if (!data?.info?.id) return result
+  if (data.info.id !== result.sessionId) return { ok: false, reason: 'invalid' }
+  if (!Array.isArray(data.messages)) return result
+  const messages = data.messages
+  const start = messages.findLastIndex((m) => m?.type === 'user')
+  if (start < 0) return result
+  const [provider, model] = openCodeModel.split('/')
+  let actualModelId: string | undefined
+  let incomplete = false
+  for (const message of messages.slice(start + 1)) {
+    if (message?.type !== 'assistant') continue
+    const { providerID, id } = message.model ?? {}
+    if ((providerID && providerID !== provider) || (id && id !== model))
+      return { ok: false, reason: 'invalid' }
+    if (!providerID || !id) incomplete = true
+    else actualModelId = providerID + '/' + id
+  }
+  return !incomplete && actualModelId ? { ...result, actualModelId } : result
+}
+
 function plainFile(path: string) {
   const s = lstatSync(path, { throwIfNoEntry: false })
   return s?.isFile() && s.nlink === 1
@@ -299,7 +327,21 @@ export function openCodeClient(root: string, invoke: Invoke) {
         lstatSync(pageFile).size > 1024
       )
         return { ok: false, reason: 'invalid' }
-      return parse(output, job, readFileSync(pageFile, 'utf8'))
+      const result = parse(output, job, readFileSync(pageFile, 'utf8'))
+      if (!result.ok) return result
+      // The optional, sanitized lookup stays in memory. Keep an otherwise valid
+      // reply when metadata isn't available, without claiming a model from argv.
+      try {
+        const metadata = await invoke({
+          cwd,
+          db,
+          args: ['session', 'export', result.sessionId, '--standalone', '--sanitize'],
+          signal: AbortSignal.any([abort, AbortSignal.timeout(5000)]),
+        })
+        return abort.aborted ? { ok: false, reason: 'unknown' } : verifyModel(result, metadata)
+      } catch {
+        return abort.aborted ? { ok: false, reason: 'unknown' } : result
+      }
     } catch {
       if (submitted) return { ok: false, reason: 'unknown' }
       return {

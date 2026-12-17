@@ -41,6 +41,81 @@ function setup(t: TestContext, invoke: Invoke) {
   return { dir, abort, run: (job: OpenCodeJob) => run(job, abort.signal), dispose, probe }
 }
 
+const user = { type: 'user', text: '原文不进入结果' }
+const assistant = { type: 'assistant', model: { providerID: 'qianmian', id: 'kimi-k3.1-pro' } }
+const otherModel = { type: 'assistant', model: { providerID: 'qianmian', id: 'other' } }
+const missing = { type: 'assistant' }
+const exported = (...messages: unknown[]) => JSON.stringify({ info: { id: sessionId }, messages })
+
+test('ADP-09 只核对原会话最近一次用户请求后的助手消息，读取模型强制脱敏且不重复调用', async (t) => {
+  const calls: string[][] = []
+  const databases = new Set<string>()
+  const { run } = setup(t, async ({ db, args }) => {
+    calls.push(args)
+    databases.add(db)
+    if (args.includes('export'))
+      return exported(user, otherModel, user, assistant, assistant, { type: 'idle' })
+    writeFileSync(db, 'db')
+    return events('查看库存')
+  })
+  assert.deepEqual(await run(message()), {
+    ok: true,
+    sessionId,
+    text: '查看库存',
+    tools: ['read'],
+    page,
+    actualModelId: model,
+  })
+  assert.equal(calls.length, 2)
+  assert.deepEqual(calls[1], ['session', 'export', sessionId, '--standalone', '--sanitize'])
+  assert.equal(databases.size, 1)
+})
+
+test('ADP-09 任一助手记录显示不同模型、供应商或会话时拒绝结果', async (t) => {
+  let data = ''
+  const { run } = setup(t, async ({ db, args }) => {
+    if (args.includes('export')) return data
+    writeFileSync(db, 'db')
+    return events('查看库存')
+  })
+  for (data of [
+    exported(user, otherModel, assistant),
+    exported(user, assistant, missing, otherModel),
+    exported(user, { type: 'assistant', model: { providerID: 'other', id: 'kimi-k3.1-pro' } }),
+    exported(user, assistant).replace(sessionId, 'ses_other12345'),
+  ])
+    assert.deepEqual(await run(message()), { ok: false, reason: 'invalid' })
+})
+
+test('ADP-09 导出失败或元数据不完整时保留结果且不猜测模型，不返回历史消息', async (t) => {
+  let data = ''
+  const { run } = setup(t, async ({ db, args }) => {
+    if (args.includes('export')) {
+      if (!data) throw new Error('无导出权限')
+      return data
+    }
+    writeFileSync(db, 'db')
+    return events('查看库存')
+  })
+  for (data of [
+    '',
+    'not json',
+    '{}',
+    exported(assistant),
+    exported(user, assistant, user, { type: 'idle' }),
+    exported(user, assistant, missing),
+    exported(user, { type: 'assistant', model: { id: 'kimi-k3.1-pro' } }),
+  ]) {
+    assert.deepEqual(await run(message()), {
+      ok: true,
+      sessionId,
+      text: '查看库存',
+      tools: ['read'],
+      page,
+    })
+  }
+})
+
 test('ADP-09 只探测指定模型和版本，缺少指定模型不能启用', async (t) => {
   let configured = false
   const { probe } = setup(t, async ({ args }) => {
@@ -63,6 +138,7 @@ test('ADP-09 只读与编辑采用独立权限，按绑定和原生 ID 恢复，
     assert.ok(!args.includes('--auto'))
     paths.add(db)
     if (args.includes('list')) return JSON.stringify([{ id: sessionId }])
+    if (args.includes('export')) return exported(user, missing)
     assert.ok(args.includes('run'))
     assert.equal(args[args.indexOf('--model') + 1], model)
     assert.equal(args[args.indexOf('--format') + 1], 'json')
@@ -105,6 +181,7 @@ test('ADP-09 原生会话不存在时绝不使用 --session 尝试创建，输�
   let runs = 0
   const { run, abort } = setup(t, async ({ args, db }) => {
     if (args.includes('list')) return JSON.stringify([])
+    if (args.includes('export')) return exported(user, missing)
     runs++
     writeFileSync(db, 'db')
     return events('查看库存')
