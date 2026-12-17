@@ -4,6 +4,7 @@ import { Observations } from './patch.tsx'
 import { Alerts } from './holds.tsx'
 import type { AlertItem } from '../../../packages/shared/src/review.ts'
 import { TestQueue } from './review.tsx'
+import { TestSite, Checkpoints } from './test-page.tsx'
 import { Settings } from './settings.tsx'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -353,6 +354,15 @@ function Workspace({
               测试补证
             </button>
           )}
+          {me.mock?.checkpoint && (
+            <button
+              className={route === 'checkpoints' ? 'selected' : ''}
+              onClick={() => open('checkpoints')}
+            >
+              <ClipboardCheck size={18} />
+              品牌验收
+            </button>
+          )}
           {me.manage && (
             <button className={route === 'settings' ? 'selected' : ''} onClick={() => open('settings')}>
               <Settings2 size={18} />
@@ -434,7 +444,11 @@ function Workspace({
               {error}
             </div>
           )}
-          {route === 'handoffs' ? (
+          {route.startsWith('test/') ? (
+            <TestSite route={route} key={route} />
+          ) : route === 'checkpoints' && me.mock?.checkpoint ? (
+            <Checkpoints />
+          ) : route === 'handoffs' ? (
             <Collaboration open={openTask} />
           ) : route === 'observations' ? (
             <Observations />
@@ -548,6 +562,25 @@ function Workspace({
                   </p>
                 </div>
               </div>
+              {me.mock && (
+                <div className="setting">
+                  <FlaskConical size={18} />
+                  <div>
+                    <b>模拟环境权限</b>
+                    <p>
+                      {[
+                        me.mock.deploy && '提测',
+                        me.mock.publish && '发布',
+                        me.mock.rollback && '回滚',
+                        me.mock.checkpoint && '品牌验收',
+                      ]
+                        .filter(Boolean)
+                        .join('、') || '无'}
+                      。仅限本机样本，具体操作以当前项目条件为准。
+                    </p>
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             <>

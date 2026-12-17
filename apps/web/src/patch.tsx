@@ -31,26 +31,32 @@ export function Preview({ page }: { page: PagePreview }) {
   )
 }
 
-export function Checks({ patch }: { patch: Patch }) {
+export function Checks({
+  patch,
+}: {
+  patch: Pick<Patch, 'verification' | 'untested'> & Partial<Pick<Patch, 'exitCode'>>
+}) {
   const ok = patch.exitCode === 0
   return (
     <div className="verification">
-      <div className="checks">
-        {ok ? (
-          <strong>
-            <CheckCircle2 size={15} />
-            检查通过
-          </strong>
-        ) : (
-          <strong className="failed">
-            <AlertCircle size={15} />
-            {patch.exitCode === null ? '检查未运行' : '检查失败'}
-          </strong>
-        )}
-        {patch.exitCode !== null && <span>隔离检查 · 退出码 {patch.exitCode}</span>}
-      </div>
+      {patch.exitCode !== undefined && (
+        <div className="checks">
+          {ok ? (
+            <strong>
+              <CheckCircle2 size={15} />
+              检查通过
+            </strong>
+          ) : (
+            <strong className="failed">
+              <AlertCircle size={15} />
+              {patch.exitCode === null ? '检查未运行' : '检查失败'}
+            </strong>
+          )}
+          {patch.exitCode !== null && <span>隔离检查 · 退出码 {patch.exitCode}</span>}
+        </div>
+      )}
       {patch.verification?.map(({ phase, detail, exitCode }) => {
-        const label = { red: '复现', green: '修复后', regression: '回归' }[phase]
+        const label = { red: '修复前', green: '修复后', regression: '回归' }[phase]
         return (
           <div key={phase} className="check-stage">
             <b className={exitCode === 0 ? 'green' : exitCode === null ? 'muted' : 'red'}>

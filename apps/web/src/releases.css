@@ -1,0 +1,93 @@
+.test-link,
+.pointer,
+.test-link a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.environment small {
+  display: block;
+}
+.test-link a {
+  color: var(--accent);
+  font-size: 13px;
+  text-decoration: none;
+}
+.test-link a:hover {
+  text-decoration: underline;
+}
+.test-link {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.pointer {
+  margin: 15px 0 4px;
+}
+.pointer b {
+  margin-left: auto;
+}
+.pointer svg {
+  color: var(--sub);
+}
+.brand-status {
+  margin-top: 10px;
+  color: var(--accent);
+  font-size: 13px;
+}
+.release-state {
+  color: var(--accent);
+  font-size: 13px;
+}
+.next-step small {
+  display: block;
+}
+.release-preview {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  gap: 10px 8px;
+  border-block: 1px solid var(--line);
+  padding: 15px 0;
+}
+.release-preview dt {
+  color: var(--sub);
+}
+.release-preview dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.release-entry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 18px 0 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  color: #424762;
+  background: var(--soft);
+  font-size: 13px;
+}
+.thread-action.next-step {
+  margin: 2px 0 11px;
+}
+@media (max-width: 1120px) {
+  .result-body:has(.environment) {
+    display: flex;
+    flex-direction: column;
+    padding: 14px 18px;
+  }
+  .result-body .environment {
+    order: -1;
+    border-top: 0;
+    border-bottom: 1px solid var(--line);
+    margin: 0 0 16px;
+    padding: 0 0 16px;
+  }
+}
+@media (max-height: 640px) {
+  .chat .composer {
+    max-height: 50dvh;
+    overflow-y: auto;
+  }
+}

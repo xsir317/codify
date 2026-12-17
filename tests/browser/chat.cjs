@@ -154,7 +154,7 @@ async function run(browser, width) {
   if (scenario('checks')) {
     await start('pr', '修复连续点击出现重复请求')
     await version(1).click()
-    for (const stage of ['复现失败', '修复后通过', '回归通过'])
+    for (const stage of ['修复前失败', '修复后通过', '回归通过'])
       await dialog.getByText(stage, { exact: true }).waitFor()
     await shot('checks')
     await page.keyboard.press('Escape')
@@ -180,6 +180,206 @@ async function run(browser, width) {
     await close()
     assert.equal(await button('停止本轮').count(), 0)
   }
+  const results = async (expand = true) => {
+    const toggle = page.locator('.result-toggle')
+    if (width < 1121 && (await toggle.getAttribute('aria-expanded')) !== String(expand))
+      await toggle.click()
+  }
+  const deploy = async (n, byMessage = false) => {
+    if (byMessage) await send('帮我提测')
+    else await button('提交测试').click()
+    await button('确认提测 V' + n).click()
+    await page
+      .locator('.release-state')
+      .filter({ hasText: 'V' + n + ' · 已提交测试' })
+      .waitFor()
+  }
+  const publish = async (n, byMessage = false) => {
+    if (byMessage) await send('这版上线')
+    else await button('发布上线').click()
+    await button('确认效果并发布 V' + n).waitFor()
+    assert.match(await dialog.innerText(), /模拟/)
+    await shot('publish')
+    await button('确认效果并发布 V' + n).click()
+    await page
+      .locator('.release-state')
+      .filter({ hasText: 'V' + n + ' · 已上线' })
+      .waitFor()
+  }
+  if (scenario('release')) {
+    await start('activity', first)
+    await send(timestamp)
+    await version(1).waitFor()
+    await deploy(1, true)
+    await results()
+    const link = page.getByRole('link', { name: '打开测试页' })
+    const test = page.waitForEvent('popup')
+    await link.click()
+    const preview = await test
+    await preview.getByRole('heading', { name: '模拟测试环境 · V1' }).waitFor()
+    await preview
+      .getByText(/上次更新时间/)
+      .first()
+      .waitFor()
+    await preview.close()
+    await results(false)
+    await send('测试问为什么切到后台再回来，时间没变？')
+    await button('发布上线').waitFor()
+    await send(label)
+    await version(2).waitFor()
+    await send('这版上线')
+    await page
+      .locator('.composer')
+      .getByText(/尚未提测/)
+      .first()
+      .waitFor()
+    assert.equal(await button('发布上线').count(), 0)
+    await deploy(2)
+    await publish(2, true)
+    await results()
+    assert.equal(await button('回滚线上').count(), 0)
+    await results(false)
+    await send(compact)
+    await version(3).waitFor()
+    await deploy(3)
+    await publish(3)
+    await send('撤回')
+    await page
+      .locator('.answer')
+      .filter({ hasText: /撤销本轮修改/ })
+      .waitFor()
+    assert.equal(await dialog.count(), 0)
+    await results()
+    await button('回滚线上').click()
+    assert.match(await dialog.innerText(), /V3/)
+    await button('确认回滚至 V2').click()
+    await page
+      .locator('.environment')
+      .filter({ hasText: /已模拟回滚/ })
+      .waitFor()
+    await page.reload()
+    await results()
+    await page
+      .locator('.environment')
+      .filter({ hasText: /已模拟回滚/ })
+      .waitFor()
+    assert.match(await page.locator('.environment').innerText(), /测试\s*V3/)
+    assert.match(await page.locator('.environment').innerText(), /线上\s*V2/)
+    assert.equal(await page.locator('.release-entry').count(), 6)
+    await shot('rollback')
+    await results(false)
+    await send('那上次取数是什么时候？')
+    await close()
+    await page.reload()
+    await button('关联新对话').waitFor()
+    assert.equal(await button('发布上线').count(), 0)
+  }
+  if (scenario('overwrite') && width === 1440) {
+    await start('activity', timestamp)
+    await version(1).waitFor()
+    await deploy(1)
+    const old = await page.getByRole('link', { name: '打开测试页' }).getAttribute('href')
+    await button('发布上线').click()
+    await button('确认效果并发布 V1').waitFor()
+    const second = await browser.newPage({ baseURL, locale: 'zh-CN' })
+    try {
+      assert.ok((await second.request.post('/api/session', { data: { actorId: 'lin' } })).ok())
+      await second.goto('/#new')
+      await second.getByLabel('消息', { exact: true }).fill('修改按钮样式')
+      await second.getByRole('button', { name: '发送', exact: true }).click()
+      await second.getByRole('button', { name: '提交测试', exact: true }).click()
+      assert.match(await second.getByRole('dialog').innerText(), /其他任务/)
+      await second.getByRole('button', { name: '确认提测 V1' }).click()
+      await second.getByText(/没有模拟发布权/).waitFor()
+      await dialog.getByText(/条件已变化/).waitFor()
+      assert.equal(await button('确认效果并发布 V1').isDisabled(), true)
+      await button('取消').click()
+      await page
+        .locator('.composer')
+        .getByText(/共享测试环境已更新/)
+        .waitFor()
+      const original = page.url()
+      await page.goto('/' + old)
+      await page.getByText(/共享测试环境已变化/).waitFor()
+      assert.equal(await page.locator('.sample-page').count(), 0)
+      assert.doesNotMatch(await page.locator('main').innerText(), /林夏|修改按钮样式/)
+      await page.goto(original)
+      await deploy(1)
+      assert.notEqual(await page.getByRole('link', { name: '打开测试页' }).getAttribute('href'), old)
+      await close()
+    } finally {
+      await second.close()
+    }
+  }
+  if (scenario('recovery') && width === 1440) {
+    await start('activity', timestamp)
+    await version(1).waitFor()
+    await button('提交测试').waitFor()
+    const endpoint = '/api/threads/' + page.url().split('/').at(-1)
+    const thread = await (await page.request.get(endpoint)).json()
+    const api = endpoint + '/releases'
+    const original = await (await page.request.get(api)).json()
+    const binding = 'b'.repeat(64)
+    const calls = []
+    // Inject a lost receipt while the last thread snapshot still allows closing.
+    let plan = {
+      ...original,
+      progress: '待核对',
+      next: 'CHECK',
+      hint: '交付结果未知',
+      actions: { ...original.actions, CHECK: { binding } },
+    }
+    await page.route('**' + api, async (route) => {
+      if (route.request().method() === 'POST') {
+        calls.push(route.request().postDataJSON())
+        plan = {
+          ...original,
+          live: { number: 1, generation: 1 },
+          actions: { ...original.actions, ROLLBACK: { recheckCandidateId: thread.candidates[0].id } },
+        }
+      }
+      await route.fulfill({ json: plan })
+    })
+    await page.route('**' + endpoint + '/recheck', async (route) => {
+      calls.push(route.request().postDataJSON())
+      await route.fulfill({ json: thread })
+    })
+    await page.reload()
+    await button('核对实际结果').waitFor()
+    assert.equal(await button('关闭任务').isDisabled(), true)
+    assert.equal(await button('提交测试').count(), 0)
+    await button('核对实际结果').click()
+    await button('重新评审回滚版本').click()
+    await page.waitForResponse('**' + api)
+    assert.deepEqual(calls, [
+      { action: 'CHECK', binding },
+      { version: thread.version, candidateId: thread.candidates[0].id },
+    ])
+    await page.unroute('**' + api)
+    await close()
+  }
+  if (scenario('brand')) {
+    await start('brand', timestamp)
+    await version(1).waitFor()
+    await deploy(1)
+    await button('请求品牌验收').click()
+    await page.locator('.composer').getByText(/等待/).first().waitFor()
+    assert.equal(await button('发布上线').count(), 0)
+    const id = page.url().split('/').at(-1)
+    const carol = await browser.newPage({ baseURL, viewport: { width, height: 844 }, locale: 'zh-CN' })
+    try {
+      assert.ok((await carol.request.post('/api/session', { data: { actorId: 'carol' } })).ok())
+      await carol.goto('/#checkpoints')
+      const approval = carol.locator('.brand-request').filter({ hasText: id.slice(0, 8) })
+      await approval.getByRole('button', { name: '验收通过' }).click()
+      await carol.getByText('已记录品牌验收结果').waitFor()
+    } finally {
+      await carol.close()
+    }
+    await publish(1)
+    await close()
+  }
+
   assert.deepEqual(failures, [])
   await page.close()
   console.log(width + 'px 工作台对话通过')

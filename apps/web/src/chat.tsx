@@ -14,6 +14,8 @@ import { TaskReview, Timeline } from './detail.tsx'
 import { DeliveryPanel } from './delivery.tsx'
 import { Share, PatchPanel } from './patch.tsx'
 import { Versions, VersionDialog, type Inspect } from './versions.tsx'
+import { Environment, NextStep, Receipt, useRelease } from './releases.tsx'
+import type { ReleaseRecord } from '../../../packages/shared/src/releases.ts'
 import { Mark, Status, Modal, date, message, request } from './ui.tsx'
 import './chat.css'
 
@@ -89,16 +91,25 @@ function Run({ run, thread, inspect }: { run: TaskView; thread: ThreadView; insp
   )
 }
 
-function Messages({ thread, inspect }: { thread: ThreadView; inspect: Inspect }) {
+function Messages({
+  thread,
+  inspect,
+  receipts,
+}: {
+  thread: ThreadView
+  inspect: Inspect
+  receipts?: ReleaseRecord[]
+}) {
   const log = useRef<HTMLDivElement>(null)
   const last = thread.turns.at(-1)
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [last?.clientMessageId, last?.answer])
+  }, [last?.clientMessageId, last?.answer, receipts?.length])
   return (
     <div className="messages" ref={log} role="log" aria-label="对话记录" tabIndex={0}>
-      {thread.turns.map((turn) => {
+      {thread.turns.map((turn, index) => {
         const run = thread.runs.find((r) => r.id === turn.runId)
+        const until = thread.turns[index + 1]?.at
         return (
           <article className="exchange" key={turn.clientMessageId}>
             <div className="question">
@@ -112,6 +123,11 @@ function Messages({ thread, inspect }: { thread: ThreadView; inspect: Inspect })
               </b>
               <p>{turn.answer}</p>
               {run && <Run run={run} thread={thread} inspect={inspect} />}
+              {receipts
+                ?.filter((item) => item.at >= turn.at && (!until || item.at < until))
+                .map((item) => (
+                  <Receipt item={item} key={item.id} />
+                ))}
             </div>
           </article>
         )
@@ -142,8 +158,28 @@ export function Chat({ id, me, open }: ChatProps) {
   const version = thread?.candidates.find((c) => c.id === selected)
   const draft = thread?.runs.find((r) => r.id === candidate?.runId)
   const waiting = thread?.runs.findLast(needsResponse)
+  const flow = useRelease(thread, busy)
+  const locked = busy || !!flow.busy
+  const canClose = !locked && !!thread?.canClose && flow.view?.progress !== '待核对'
+  async function recheck(candidateId: string) {
+    if (!thread || locked) return
+    wait(true)
+    fail('')
+    try {
+      setThread(
+        await request<ThreadView>(path + '/recheck', {
+          version: thread.version,
+          candidateId,
+        }),
+      )
+    } catch (e) {
+      fail(message(e))
+    } finally {
+      wait(false)
+    }
+  }
   async function finish(stop?: TaskView) {
-    if (busy) return
+    if (locked || (!stop && !canClose)) return
     wait(true)
     fail('')
     try {
@@ -188,7 +224,7 @@ export function Chat({ id, me, open }: ChatProps) {
   }, [id, busy])
   async function send() {
     const value = text.trim()
-    if (busy || !value || active) return
+    if (locked || !value || active) return
     const previous = pending.current
     const clientMessageId =
       previous && previous.text === value && previous.project === project
@@ -211,6 +247,8 @@ export function Chat({ id, me, open }: ChatProps) {
       write('')
       if (thread && !linking) {
         setThread(result)
+        expand(false)
+        flow.onMessage(result, clientMessageId)
         const turn = result.turns.find((t) => t.clientMessageId === clientMessageId)
         confirmPR(
           turn?.intent === 'PR' && result.candidates.at(-1)?.id === candidate?.id
@@ -272,7 +310,7 @@ export function Chat({ id, me, open }: ChatProps) {
               <button
                 className="quiet"
                 title={thread.closeReason}
-                disabled={busy || !thread.canClose}
+                disabled={!canClose}
                 onClick={() => ask(thread.version)}
               >
                 关闭任务
@@ -288,14 +326,14 @@ export function Chat({ id, me, open }: ChatProps) {
                   <button className="secondary" onClick={() => ask(undefined)}>
                     继续讨论
                   </button>
-                  <button className="primary" disabled={busy} onClick={() => finish()}>
+                  <button className="primary" disabled={!canClose} onClick={() => finish()}>
                     确认关闭
                   </button>
                 </div>
               </Modal>
             )}
           </header>
-          <Messages thread={thread} inspect={inspect} />
+          <Messages thread={thread} inspect={inspect} receipts={flow.view?.history} />
           {candidate && (
             <div className="results" data-expanded={expanded}>
               <button
@@ -304,11 +342,36 @@ export function Chat({ id, me, open }: ChatProps) {
                 aria-expanded={expanded}
               >
                 <GitCompareArrows size={16} />
-                草稿 V{candidate.number} · {thread.project === 'pr' ? '版本与检查' : '版本与环境'}{' '}
+                <span>
+                  草稿 V{candidate.number} ·{' '}
+                  {thread.project === 'pr' ? (
+                    '版本与检查'
+                  ) : flow.view ? (
+                    <>
+                      测试{' '}
+                      {flow.view.test.number
+                        ? 'V' + flow.view.test.number
+                        : flow.view.test.other
+                          ? '已占用'
+                          : '—'}{' '}
+                      · 线上{' '}
+                      {flow.view.live.number
+                        ? 'V' + flow.view.live.number
+                        : flow.view.live.other
+                          ? '已占用'
+                          : '—'}{' '}
+                      · 模拟
+                    </>
+                  ) : (
+                    '版本与环境 · 模拟'
+                  )}
+                </span>
                 <ChevronDown size={16} />
               </button>
               <section className="result-body">
-                <Versions thread={thread} inspect={inspect} />
+                <Versions thread={thread} inspect={inspect}>
+                  <Environment flow={flow} thread={thread} recheck={recheck} />
+                </Versions>
               </section>
             </div>
           )}
@@ -323,6 +386,15 @@ export function Chat({ id, me, open }: ChatProps) {
         </>
       )}
       <div className="composer">
+        {!closed && thread && candidate && thread.project !== 'pr' && !active && (
+          <NextStep
+            thread={thread}
+            project={projects[thread.project]}
+            flow={flow}
+            disabled={locked}
+            recheck={draft?.recheckDelivery ? () => recheck(candidate.id) : undefined}
+          />
+        )}
         {!closed && waiting && (
           <div className="thread-action pending">
             <button
@@ -416,7 +488,11 @@ export function Chat({ id, me, open }: ChatProps) {
                 <span>模拟</span>
               </div>
               <small>{active ? '本轮结束后可以发送' : 'Shift + Enter 换行'}</small>
-              <button className="primary" aria-label="发送" disabled={!!active || busy || !text.trim()}>
+              <button
+                className="primary"
+                aria-label="发送"
+                disabled={!!active || locked || !text.trim()}
+              >
                 {busy ? '发送中' : '发送'}
                 <ArrowUp size={16} />
               </button>
@@ -430,6 +506,9 @@ export function Chat({ id, me, open }: ChatProps) {
               {me.scope.historyMode === 'full' ? '完整 Git 历史' : '授权快照 · 不含原仓库历史'}
               <span className="dot" />
               {me.write.length ? '可在获准范围内修改' : '只读权限'}
+              {project !== 'pr' && !me.mock?.publish && (
+                <span>完整体验模拟提测、发布和回滚请切换为米娅。</span>
+              )}
             </div>
             <div className="examples">
               <small>试试这样问</small>
