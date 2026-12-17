@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import type { Role, TaskStatus } from '../../../packages/shared/src/model.ts'
+import type { Project, Role, TaskStatus } from '../../../packages/shared/src/model.ts'
+import { activeSetup } from '../../../packages/shared/src/project-setup.ts'
 import type { ProjectMode } from '../../../packages/shared/src/threads.ts'
 
 export const workflows = {
@@ -10,6 +11,13 @@ export const workflows = {
   ProjectMode,
   { version: number; steps: readonly string[]; reviewer?: string }
 >
+
+export function releaseWorkflow(mode: 'activity' | 'brand', project?: Project) {
+  // The separate brand demo always requires its designated checkpoint.
+  if (mode === 'brand') return { version: workflows.brand.version, brand: true }
+  const setup = activeSetup(project ?? {})
+  return { version: setup.workflowVersion, brand: setup.config.brand }
+}
 
 export function mockGrants(role: Role): NonNullable<Role['mock']> {
   const none = { deploy: false, publish: false, rollback: false }

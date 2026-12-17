@@ -5,7 +5,7 @@ import { digest } from '../../../packages/shared/src/sign.ts'
 import { ApiError } from './api-error.ts'
 import type { Store } from './store.ts'
 import { latest, requireCurrent, transition } from './tasks.ts'
-import { mockGrants, workflows } from './release-policy.ts'
+import { mockGrants, releaseWorkflow } from './release-policy.ts'
 import { rollbackTarget } from './release-rollback.ts'
 import { effectState, lockEnvironment } from './release-store.ts'
 import { threadContext } from './threads.ts'
@@ -23,7 +23,7 @@ export function registerRecheck(
       .strictObject({ version: z.string(), candidateId: z.uuid() })
       .parse(req.body)
     return store.db.transaction(async (tx) => {
-      const { view, writeBlock, owner } = await threadContext(store, tx, actor, id, true)
+      const { view, writeBlock, owner, project } = await threadContext(store, tx, actor, id, true)
       const current = view.candidates.find((c) => c.id === candidateId)
       if (
         writeBlock ||
@@ -47,7 +47,7 @@ export function registerRecheck(
           ![live, target].some(
             (row) =>
               row.threadId === id &&
-              row.data.workflowVersion === workflows[scope.mode].version &&
+              row.data.workflowVersion === releaseWorkflow(scope.mode, project).version &&
               row.data.candidate.id === current.id &&
               row.data.candidate.digest === current.digest &&
               row.data.candidate.runId === current.runId &&

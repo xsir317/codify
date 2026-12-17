@@ -5,10 +5,11 @@ import type { CandidateView } from '../../../packages/shared/src/threads.ts'
 import type { TestPage } from '../../../packages/shared/src/releases.ts'
 import { ApiError } from './api-error.ts'
 import { threadContext } from './threads.ts'
+import { environmentCurrent } from './setup-check.ts'
 import { latest, requireCurrent } from './tasks.ts'
 import type { Store, Transaction } from './store.ts'
 import { validGate } from './workflow.ts'
-import { bindingInput, releaseInput } from './release-policy.ts'
+import { bindingInput, releaseInput, releaseWorkflow } from './release-policy.ts'
 import { brandState, requestBrand, pendingBrands, decideBrand } from './release-brand.ts'
 import { planRelease } from './release-plan.ts'
 import { rollbackTarget } from './release-rollback.ts'
@@ -65,10 +66,15 @@ async function evaluate(store: Store, tx: Transaction, ctx: Context) {
   const project = scope(ctx)
   const env = await effectState(tx, project, view.id)
   const candidate = view.candidates.at(-1)
-  const brand =
-    project.mode === 'brand'
-      ? await brandState(tx, store, owner, view.id, candidate, env.test)
+  const task = candidate && ctx.tasks.find((t) => t.id === candidate.runId)
+  const check =
+    task && !environmentCurrent(task, ctx.project)
+      ? '项目开发环境已更新，请重新运行环境检查。'
       : undefined
+  const workflow = releaseWorkflow(project.mode, ctx.project)
+  const brand = workflow.brand
+    ? await brandState(tx, store, owner, view.id, workflow.version, candidate, env.test)
+    : undefined
   const reviewId = candidate && !block ? await reviewed(store, tx, ctx, candidate) : undefined
   const target = rollbackTarget(env.history, env.live)
   // Recheck the exact source and restore version. A new draft or an old
@@ -90,11 +96,12 @@ async function evaluate(store: Store, tx: Transaction, ctx: Context) {
     mode: project.mode,
     threadId: view.id,
     threadVersion: view.version,
-    block,
+    block: block ?? check,
     candidate: candidate && reference(candidate),
     reviewId,
     rollback: target && { target, reviewId: restoreReview, recheckCandidateId },
     brand,
+    workflow,
     ...env,
   })
   return { ...plan, history: env.history, brand }
@@ -156,13 +163,28 @@ async function brandQueue(
         const author = await store.getRole(reviewer.projectId, row.data.actorId, tx)
         if (!author?.active) continue
         const ctx = await threadContext(store, tx, author, row.threadId, !!change)
-        if (ctx.view.project !== 'brand' || ctx.writeBlock) continue
+        if (ctx.view.project === 'pr' || ctx.writeBlock) continue
         const project = scope(ctx)
+        const workflow = releaseWorkflow(project.mode, ctx.project)
+        if (!workflow.brand) continue
         if (change) await lockEnvironment(tx, project)
         const env = await effectState(tx, project, row.threadId)
         const candidate = ctx.view.candidates.at(-1)
+        if (
+          candidate &&
+          ctx.tasks.some((t) => t.id === candidate.runId && !environmentCurrent(t, ctx.project))
+        )
+          continue
         if (!candidate || !(await reviewed(store, tx, ctx, candidate))) continue
-        const step = await brandState(tx, store, author, row.threadId, candidate, env.test)
+        const step = await brandState(
+          tx,
+          store,
+          author,
+          row.threadId,
+          workflow.version,
+          candidate,
+          env.test,
+        )
         if (step?.id !== row.id || step.status !== 'PENDING' || !step.decisionBinding) continue
         if (change) {
           if (step.decisionBinding === change.binding) return decideBrand(tx, row.id, change.decision)

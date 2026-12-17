@@ -1,7 +1,7 @@
 import type { Role } from '../../../packages/shared/src/model.ts'
 import type { MockAction, ReleaseRecord, ReleaseView } from '../../../packages/shared/src/releases.ts'
 import { digest } from '../../../packages/shared/src/sign.ts'
-import { mockGrants, workflows } from './release-policy.ts'
+import { mockGrants, releaseWorkflow } from './release-policy.ts'
 import type { BrandState } from './release-brand.ts'
 import {
   environmentPointer,
@@ -24,6 +24,7 @@ export interface ReleaseContext {
   history: Delivery[]
   rollback?: { target: Delivery; reviewId?: string; recheckCandidateId?: string }
   brand?: BrandState
+  workflow?: ReturnType<typeof releaseWorkflow>
 }
 
 function publicHistory(history: Delivery[]): ReleaseRecord[] {
@@ -46,7 +47,7 @@ function publicHistory(history: Delivery[]): ReleaseRecord[] {
 export function planRelease(input: ReleaseContext) {
   const { owner, threadId, threadVersion, candidate, reviewId, mode, history } = input
   const grants = mockGrants(owner)
-  const workflowVersion = workflows[mode].version
+  const { version: workflowVersion, brand: brandRequired } = input.workflow ?? releaseWorkflow(mode)
   const test = environmentPointer(threadId, input.test)
   const live = environmentPointer(threadId, input.live)
   const matches = (record?: Delivery) =>
@@ -72,6 +73,19 @@ export function planRelease(input: ReleaseContext) {
         : undefined)
   function missingTest() {
     if (wasTested) return '共享测试环境已更新，本版不能上线，请重新提交测试。'
+    if (
+      candidate &&
+      history.some(
+        (r) =>
+          r.data.action === 'DEPLOY_TEST' &&
+          r.status === 'SUCCEEDED' &&
+          r.data.candidate.id === candidate.id &&
+          r.data.workflowVersion !== workflowVersion,
+      )
+    )
+      return brandRequired
+        ? '项目流程已更新，请重新提测，再提交品牌验收。'
+        : '项目流程已更新，请重新提测。'
     if (candidate && test.number && test.number < candidate.number)
       return `测试环境仍是 V${test.number}，V${candidate.number} 的新改动未测试，不能上线。`
     return '本版尚未提测，不能上线。请先提交测试。'
@@ -86,7 +100,6 @@ export function planRelease(input: ReleaseContext) {
   const orders: Partial<Record<MockAction, Order>> = {}
   if (unknown)
     actions.CHECK = { binding: digest({ threadId, deliveryId: unknown.id, actorId: owner.actorId }) }
-  const brandRequired = workflows[mode].steps.some((step) => step === 'REQUEST_BRAND')
   const brand = input.brand
   const accepted = brand?.status === 'PASS'
   function brandReason() {

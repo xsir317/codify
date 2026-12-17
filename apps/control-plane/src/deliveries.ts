@@ -15,6 +15,7 @@ import { digest } from '../../../packages/shared/src/sign.ts'
 import type { DeliveryAction, Reply } from '../../../packages/shared/src/protocol.ts'
 import { tasks } from './schema.ts'
 import { threadContext } from './threads.ts'
+import { environmentCurrent } from './setup-check.ts'
 import type { Store, Transaction } from './store.ts'
 import { draft } from './artifacts.ts'
 import { scopeFor } from './roles.ts'
@@ -30,6 +31,7 @@ function buildJob(task: Task, p: Project, owner: Role, deliveryId: string, creat
   const work = requireWork(task, owner)
   if (
     !owner.createPr ||
+    !environmentCurrent(task, p) ||
     !attempt?.finishedAt ||
     !attempt.result?.cleaned ||
     !patch ||

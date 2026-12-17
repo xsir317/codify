@@ -56,6 +56,7 @@ export async function brandState(
   store: Store,
   owner: Role,
   threadId: string,
+  workflowVersion: number,
   candidate?: CandidateView,
   test?: Delivery,
 ) {
@@ -66,7 +67,7 @@ export async function brandState(
     test.status !== 'SUCCEEDED' ||
     test.data.candidate.id !== candidate.id ||
     test.data.candidate.digest !== candidate.digest ||
-    test.data.workflowVersion !== workflows.brand.version
+    test.data.workflowVersion !== workflowVersion
   )
     return
   const reviewer = await store.getRole(owner.projectId, workflows.brand.reviewer, tx)
@@ -78,7 +79,7 @@ export async function brandState(
     roleVersion: owner.version,
     reviewer: reviewer.actorId,
     reviewerVersion: reviewer.version,
-    workflowVersion: workflows.brand.version,
+    workflowVersion,
     candidateId: candidate.id,
     digest: candidate.digest,
     generation: test.generation,

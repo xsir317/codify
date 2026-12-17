@@ -26,7 +26,12 @@ test('CFG-02 不可运行的镜像验证失败，不能启用、注入入口或�
   assert.throws(() => changeSetup(checked, next('DISCARD', 1), admin), /变化/)
   const discarded = changeSetup(checked, next('DISCARD', 2), admin)
   assert.equal(discarded.draft, undefined)
-  assert.throws(() => draft({ ...initial.config, test: 'npm test && other' }))
+  assert.throws(() =>
+    setupInput.parse({
+      ...draft(initial.config),
+      config: { ...initial.config, test: 'npm test && other' },
+    }),
+  )
   assert.throws(() => setupInput.parse({ action: 'ACTIVATE', revision: 2, enabled: true }))
 })
 
