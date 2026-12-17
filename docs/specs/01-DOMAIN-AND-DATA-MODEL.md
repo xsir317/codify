@@ -422,9 +422,9 @@ SSE 的 `id` 采用任务 `seq`。读者按当前权限取得过滤后的序列�
 | --- | --- |
 | `GET /me` | 返回可见项目、角色与当前可委托能力摘要。仅本人可操作的技术裁决权限另列 |
 | `GET /projects/:projectId/tasks` | 按项目、开放状态和最近活动分页列出可见任务与限制 |
-| `POST /projects/:projectId/tasks` | 首条消息和可选附件引用、显式关联来源。由项目配置选取工作 AI，客户端不指定引擎或原生会话。按第 2 节核对来源归属、关闭或过期状态。原子创建任务和消息，无需填写场景编号或交付目标 |
+| `POST /projects/:projectId/tasks` | 首条消息和可选附件引用、显式关联来源及[项目允许的模型与思考强度](06-WORK-AGENT-ADAPTER.md#31-项目级模型与思考强度)。由项目配置选取工作 AI，客户端不指定引擎或原生会话。按第 2 节核对来源归属、关闭或过期状态。原子创建任务和消息，无需填写场景编号或交付目标 |
 | `GET /tasks/:taskId`、`GET /tasks/:taskId/events` | 分别返回当前授权快照和 SSE 事件。快照含任务状态、工作会话状态及预计过期时间、当前有效交互能力、本轮及待办、当前候选、测试和线上指向、下一步与受限原因 |
-| `GET /tasks/:taskId/messages`、`POST /tasks/:taskId/messages` | 分页回看或向开放且会话未过期的任务追加 `clientMessageId, text` 与获准的附件引用。回答、插话及显式安排下轮需额外指明操作与目标，服务端验证归属和版本。返回消息标识，按意图区分答复、待澄清、受控 Run 或待确认动作 |
+| `GET /tasks/:taskId/messages`、`POST /tasks/:taskId/messages` | 分页回看或向开放且会话未过期的任务追加 `clientMessageId, text` 与获准的附件引用。普通消息可选传 `modelId` 和 `effortId`，按当前项目重新核准。回答、插话及显式安排下轮需额外指明操作与目标，服务端验证归属和版本。返回消息标识，按意图区分答复、待澄清、受控 Run 或待确认动作 |
 | `GET /tasks/:taskId/candidates/:candidateId` | 按权限返回该版来源、累计差异、相对前版差异、检查、未测项、评审与交付历史 |
 | `POST /tasks/:taskId/scope` | 对指定 `runId` 的 `AWAITING_SCOPE`，发起人说明本版独立目标或等待依赖。确认范围不发送交接草稿 |
 | `POST /tasks/:taskId/revisions` | 发起人显式修订，绑定目标轮次、父修订、适用的父候选、本人指令与预期版本。与对话中的修改委托共用同一处理。服务端核对关联限制，技术意见不能代替委托 |
