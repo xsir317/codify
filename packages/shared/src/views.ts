@@ -62,6 +62,8 @@ export interface Observed {
 }
 export interface HandoffItem extends Handoff {
   mine: boolean
+  archived: boolean
+  threadId?: string
   requester: string
   progress?: TaskStatus
   parentId?: string

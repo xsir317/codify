@@ -1,5 +1,5 @@
 import { and, eq, sql, desc, or } from 'drizzle-orm'
-import type { Role, TaskStatus } from '../../../packages/shared/src/model.ts'
+import type { Role, Task, TaskStatus } from '../../../packages/shared/src/model.ts'
 import type { HandoffItem } from '../../../packages/shared/src/views.ts'
 import type { Store, Transaction } from './store.ts'
 import { tasks } from './schema.ts'
@@ -45,6 +45,27 @@ async function progress(
     )
   return child?.status
 }
+
+export function projectHandoff(
+  row: Pick<Task, 'id' | 'projectId' | 'actorId' | 'workflow'>,
+  viewer: Role,
+): Omit<HandoffItem, 'requester' | 'progress'> | undefined {
+  const data = row.workflow.handoff
+  if (!data || !viewer.active || row.projectId !== viewer.projectId) return
+  const h = data.version ? data : createDraft(data.id)
+  const archived = row.workflow.archived === true
+  if (row.actorId === viewer.actorId)
+    return {
+      ...senderView(h),
+      mine: true,
+      archived,
+      parentId: row.id,
+      threadId: row.workflow.chat?.threadId ?? (archived ? row.id : undefined),
+    }
+  if (!canTake(viewer) || h.recipient !== viewer.actorId || !h.sentAt || h.status === 'WITHDRAWN') return
+  return { ...h, mine: false, archived }
+}
+
 export async function handoffList(store: Store, actor: Role): Promise<HandoffItem[]> {
   return store.db.transaction(async (tx) => {
     const viewer = await store.getRole(actor.projectId, actor.actorId, tx)
@@ -67,19 +88,16 @@ export async function handoffList(store: Store, actor: Role): Promise<HandoffIte
     const names = new Map<string, string>()
     const items: HandoffItem[] = []
     for (const row of rows) {
-      const data = row.workflow.handoff!
-      const h = data.version ? data : createDraft(data.id)
-      const mine = row.actorId === actor.actorId
-      if (!mine && (!incoming || h.recipient !== actor.actorId || !h.sentAt || h.status === 'WITHDRAWN'))
-        continue
+      const item = projectHandoff(row, viewer)
+      if (!item) continue
+      const childId = row.workflow.handoff?.childId
       if (!names.has(row.actorId))
         names.set(row.actorId, (await store.getRole(row.projectId, row.actorId, tx))?.name ?? '成员')
       items.push({
-        ...(mine ? { ...senderView(h), parentId: row.id } : h),
-        mine,
+        ...item,
         requester: names.get(row.actorId)!,
-        progress: h.childId
-          ? await progress(tx, row.projectId, h.id, h.childId, h.recipient)
+        progress: childId
+          ? await progress(tx, row.projectId, item.id, childId, item.recipient)
           : undefined,
       })
     }

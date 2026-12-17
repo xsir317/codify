@@ -12,6 +12,9 @@ const labels = {
   WITHDRAWN: '已撤回',
   DONE: '交接完成',
 }
+function label(status: Handoff['status'], archived: boolean) {
+  return archived && status === 'SENT' ? '已发送，未接手' : labels[status]
+}
 export function Proposal({
   value: h,
   readOnly = false,
@@ -42,7 +45,7 @@ export function Proposal({
   }
   return (
     <section className="panel review-form">
-      <h3>计价需求 · {labels[h.status]}</h3>
+      <h3>计价需求 · {label(h.status, readOnly)}</h3>
       {draft && !readOnly ? (
         <>
           <p>建议由 Alice 接手。确认页面范围不会发送计价需求。</p>
@@ -91,7 +94,7 @@ export function Proposal({
           {error}
         </p>
       )}
-      {confirm && (
+      {!readOnly && confirm && (
         <Modal
           title={confirm === 'SEND' ? '发给 Alice · 计价模块' : '撤回交接'}
           close={() => show(undefined)}
@@ -144,6 +147,7 @@ function Card({
   }
   const accept = action === 'ACCEPT'
   const external = action === 'EXTERNAL'
+  const respond = !item.mine && !item.archived
   async function submit() {
     wait(true)
     try {
@@ -166,13 +170,19 @@ function Card({
     <section className="panel review-form">
       <div className="section-title">
         <h3>计价需求</h3>
-        <span className="count">{labels[item.status]}</span>
+        <span className="count">{label(item.status, item.archived)}</span>
         <small>#{item.id.slice(0, 8)}</small>
       </div>
       <p>{item.proposal}</p>
       <small>
         {item.requester} → Alice · {item.sentAt ? date(item.sentAt) : '仅自己可见'}
       </small>
+      {item.archived && (
+        <p>
+          原对话已关闭，交接记录仅供查看。
+          {item.status === 'ACCEPTED' && '已接手的关联任务可继续处理。'}
+        </p>
+      )}
       {item.progress && (
         <div className="facts">
           关联任务 <Status value={item.progress} />
@@ -181,17 +191,21 @@ function Card({
       {item.feedback && <p>{item.feedback}</p>}
       {item.reference && <small>外部记录 · {item.reference}（人工登记）</small>}
       <div className="actions">
-        {item.parentId && (
-          <button className="secondary" onClick={() => open(item.parentId!)}>
-            查看原任务
-          </button>
+        {item.threadId ? (
+          <a href={'#thread/' + item.threadId}>查看原对话</a>
+        ) : (
+          item.parentId && (
+            <button className="secondary" onClick={() => open(item.parentId!)}>
+              查看原任务
+            </button>
+          )
         )}
         {item.childId && (
           <button className="secondary" onClick={() => open(item.childId!)}>
             查看关联任务
           </button>
         )}
-        {!item.mine && item.status === 'SENT' && (
+        {respond && item.status === 'SENT' && (
           <>
             <button className="quiet" onClick={() => select('DECLINE')}>
               退回
@@ -204,7 +218,7 @@ function Card({
             </button>
           </>
         )}
-        {!item.mine && item.status === 'ACCEPTED' && (
+        {respond && item.status === 'ACCEPTED' && (
           <button
             className="primary"
             disabled={
@@ -217,7 +231,7 @@ function Card({
           </button>
         )}
       </div>
-      {action && (
+      {respond && action && (
         <Modal title={accept ? '接手计价需求' : responses[action]} close={close}>
           <p>{item.proposal}</p>
           <small>
