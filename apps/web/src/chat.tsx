@@ -23,8 +23,19 @@ import { Share, PatchPanel } from './patch.tsx'
 import { Versions, VersionDialog, type Inspect } from './versions.tsx'
 import { Environment, NextStep, Receipt, useRelease } from './releases.tsx'
 import type { ReleaseRecord } from '../../../packages/shared/src/releases.ts'
+import { draftAfterAction, retryId } from './agent-editor.ts'
+import { AgentControls, DraftMaterials, useAgentInput } from './agent-composer.tsx'
+import {
+  AgentActivity,
+  AgentDuringRun,
+  AgentDetails,
+  AgentFiles,
+  currentAgent,
+  type AgentAction,
+} from './agent-feedback.tsx'
 import { Mark, Status, Modal, date, message, request } from './ui.tsx'
 import './chat.css'
+import './agent-chat.css'
 
 export const projects: Record<ProjectMode, string> = {
   activity: '普通活动页',
@@ -43,6 +54,8 @@ export function SessionNotice({ thread }: { thread: ThreadSummary }) {
   return <small className="amber">工作会话预计 {expiry} 过期</small>
 }
 const examples = [
+  '分析活动页面',
+  '规划活动结束页',
   '库存为什么慢，先查别改',
   '只加上次更新时间，别改频率',
   '修改按钮样式',
@@ -120,12 +133,14 @@ function Messages({
   inspect,
   receipts,
   choose,
+  act,
   disabled,
 }: {
   thread: ThreadView
   inspect: Inspect
   receipts?: ReleaseRecord[]
   choose: (label: string) => void
+  act?: AgentAction
   disabled: boolean
 }) {
   const log = useRef<HTMLDivElement>(null)
@@ -133,12 +148,20 @@ function Messages({
   const last = thread.turns.at(-1)
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [last?.clientMessageId, last?.answer, receipts?.length])
+  }, [last?.clientMessageId, receipts?.length])
   // Expiry changes the composer height. Keep the last reply visible unless
   // the reader has scrolled back to an earlier message.
   useLayoutEffect(() => {
     if (atEnd.current && log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [thread.session?.expiring, thread.session?.status])
+  }, [
+    last?.answer,
+    last?.agent?.status,
+    last?.agent?.progress,
+    last?.agent?.queued?.id,
+    last?.agent?.supplements?.length,
+    thread.session?.expiring,
+    thread.session?.status,
+  ])
   return (
     <div
       className="messages"
@@ -157,14 +180,16 @@ function Messages({
           <article className="exchange" key={turn.clientMessageId}>
             <div className="question">
               <small>你 · {date(turn.at)}</small>
+              {!!turn.agent?.files?.length && <AgentFiles files={turn.agent.files} />}
               <p>{turn.text}</p>
             </div>
             <div className="answer">
               <b>
                 <Mark />
-                工作 Agent <small>模拟 OpenCode</small>
+                {turn.agent || run ? '工作 AI' : 'Codify'} <small>模拟</small>
               </b>
-              <p>{turn.answer}</p>
+              {turn.answer && turn.answer !== turn.agent?.question?.text && <p>{turn.answer}</p>}
+              {turn.agent && <AgentDetails agent={turn.agent} options={thread.agent} onAnswer={act} />}
               {thread.conflict?.messageId === turn.clientMessageId && (
                 <div className="merge-options" role="group" aria-label="处理合并冲突">
                   {thread.conflict.selectable ? (
@@ -228,10 +253,14 @@ export function Chat({ id, me, open }: ChatProps) {
   const [error, fail] = useState('')
   const [offline, disconnect] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
-  const pending = useRef<{ text: string; project: ProjectMode; clientMessageId: string }>(null)
+  const pending = useRef<ReturnType<typeof retryId>>(undefined)
+  const operation = useRef<ReturnType<typeof retryId>>(undefined)
   const path = 'threads/' + encodeURIComponent(id ?? '')
   const thread = linking ? undefined : snapshot
   const active = thread?.runs.find(running)
+  const working = currentAgent(thread)
+  const inProgress = !!active || !!working
+  const materials = useAgentInput(!id || linking, thread?.agent, fail)
   const closed = thread?.status === 'CLOSED'
   const expired = !closed && thread?.session?.status === 'EXPIRED'
   const candidate = thread?.integrated ? undefined : thread?.candidates.at(-1)
@@ -243,7 +272,8 @@ export function Chat({ id, me, open }: ChatProps) {
   const canClose = !locked && !!thread?.canClose && flow.view?.progress !== '待核对'
   function toggleLink() {
     if (locked) return
-    pending.current = null
+    pending.current = undefined
+    materials.clear()
     write('')
     fail('')
     link(!linking)
@@ -278,6 +308,7 @@ export function Chat({ id, me, open }: ChatProps) {
       } else if (confirm) {
         setThread(await request<ThreadView>(path + '/close', { version: confirm }))
         write('')
+        materials.clear()
       }
     } catch (e) {
       fail(message(e))
@@ -298,7 +329,8 @@ export function Chat({ id, me, open }: ChatProps) {
         if (abort.signal.aborted) return
         setThread(item)
         disconnect('')
-        if (item.runs.some(running)) delay = 650
+        if (currentAgent(item)?.status === 'running') delay = 450
+        else if (item.runs.some(running)) delay = 650
       } catch (e) {
         if (abort.signal.aborted) return
         setThread(undefined)
@@ -314,17 +346,22 @@ export function Chat({ id, me, open }: ChatProps) {
   }, [id, busy])
   async function send(action?: string) {
     const value = action ?? text.trim()
-    if (locked || !value || active || closed || expired) return
-    const previous = pending.current
-    const clientMessageId =
-      previous && previous.text === value && previous.project === project
-        ? previous.clientMessageId
-        : crypto.randomUUID()
-    pending.current = { clientMessageId, text: value, project }
+    if (locked || !value || inProgress || closed || expired || (!action && materials.blocked)) return
     wait(true)
     fail('')
     try {
-      const body = { clientMessageId, text: value }
+      // Controls such as main synchronization must not submit the user's draft.
+      const extras = action ? {} : await materials.prepare()
+      const intent = retryId(pending.current, {
+        project: snapshot?.project ?? project,
+        source: snapshot?.id,
+        action,
+        text: value,
+        ...extras,
+      })
+      pending.current = intent
+      const clientMessageId = intent.id
+      const body = { clientMessageId, text: value, ...extras }
       const result = thread
         ? await request<ThreadView>(path + '/messages', { ...body, version: thread.version })
         : await request<ThreadView>('threads', {
@@ -332,8 +369,11 @@ export function Chat({ id, me, open }: ChatProps) {
             project: snapshot?.project ?? project,
             sourceId: snapshot?.id,
           })
-      pending.current = null
-      if (!action) write('')
+      pending.current = undefined
+      if (!action) {
+        write('')
+        materials.clear()
+      }
       if (thread) {
         setThread(result)
         expand(false)
@@ -345,6 +385,30 @@ export function Chat({ id, me, open }: ChatProps) {
             : undefined,
         )
       } else open('thread/' + result.id)
+    } catch (e) {
+      fail(message(e))
+    } finally {
+      wait(false)
+    }
+  }
+  const act: AgentAction = async (agent, action) => {
+    if (!thread || !working || working.requestId !== agent.requestId || locked || expired || closed)
+      return
+    if ((action.action === 'steer' || action.action === 'queue') && materials.files.length) return
+    const body = { requestId: agent.requestId, ...action }
+    const retry = retryId(operation.current, body)
+    operation.current = retry
+    wait(true)
+    fail('')
+    try {
+      const updated = await request<ThreadView>(path + '/agent-actions', {
+        ...body,
+        operationId: retry.id,
+        version: thread.version,
+      })
+      operation.current = undefined
+      setThread(updated)
+      write(draftAfterAction(action.action, text, agent.queued?.text))
     } catch (e) {
       fail(message(e))
     } finally {
@@ -387,7 +451,7 @@ export function Chat({ id, me, open }: ChatProps) {
       ) : !thread ? (
         <div className="welcome">
           <h1>今天想解决什么问题？</h1>
-          <p className="subtext">直接提问或说明希望做的改动。模拟 OpenCode 仅支持活动页样本。</p>
+          <p className="subtext">直接提问或描述改动。工作 AI 仅模拟活动页开发。</p>
           <label className="switch-project">
             <FolderGit2 size={16} />
             项目
@@ -459,7 +523,7 @@ export function Chat({ id, me, open }: ChatProps) {
                       <button
                         key={label}
                         className={i ? 'primary' : 'secondary'}
-                        disabled={locked || !!active || (!!i && !!(waiting || thread.closeReason))}
+                        disabled={locked || inProgress || (!!i && !!(waiting || thread.closeReason))}
                         onClick={() => {
                           setShowMain(false)
                           void send(label)
@@ -477,7 +541,7 @@ export function Chat({ id, me, open }: ChatProps) {
                 <p>
                   关闭「{thread.title}」后，这段对话只能回看。已生效的交付、交接记录和技术限制都会保留。
                 </p>
-                {text.trim() && <p>未发送的草稿会丢失。</p>}
+                {(!!text.trim() || !!materials.files.length) && <p>未发送的草稿会丢失。</p>}
                 <div className="actions">
                   <button className="secondary" onClick={() => ask(undefined)}>
                     {expired ? '保持打开' : '继续讨论'}
@@ -494,7 +558,8 @@ export function Chat({ id, me, open }: ChatProps) {
             inspect={inspect}
             receipts={flow.view?.history}
             choose={send}
-            disabled={locked || !!active}
+            act={working && !locked && !closed && !expired ? act : undefined}
+            disabled={locked || inProgress}
           />
           {candidate && (
             <div className="results" data-expanded={expanded}>
@@ -548,7 +613,7 @@ export function Chat({ id, me, open }: ChatProps) {
         </>
       )}
       <div className="composer">
-        {!closed && thread && candidate && thread.project !== 'pr' && !active && (
+        {!closed && thread && candidate && thread.project !== 'pr' && !inProgress && (
           <NextStep
             thread={thread}
             project={projects[thread.project]}
@@ -576,7 +641,7 @@ export function Chat({ id, me, open }: ChatProps) {
             </button>
           </div>
         )}
-        {!closed && thread?.project === 'pr' && candidate && draft?.deliveryPlan && (
+        {!closed && !working && thread?.project === 'pr' && candidate && draft?.deliveryPlan && (
           <DeliveryPanel
             key={candidate.id}
             task={draft}
@@ -610,7 +675,16 @@ export function Chat({ id, me, open }: ChatProps) {
             </div>
           </section>
         )}
-        {!closed && thread?.closeReason && (
+        {!closed && !expired && working && thread?.agent && (
+          <AgentActivity
+            key={working.requestId}
+            agent={working}
+            options={thread.agent}
+            disabled={locked}
+            act={act}
+          />
+        )}
+        {!closed && !working && thread?.closeReason && (
           <div className="thread-action">
             <small>{thread.closeReason}</small>
             {active && active.status !== 'DELIVERING' && (
@@ -639,11 +713,25 @@ export function Chat({ id, me, open }: ChatProps) {
         {!closed && !expired && (
           <form
             className="editor"
+            onDragOver={(event) => {
+              if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+            }}
+            onDrop={(event) => {
+              if (!event.dataTransfer.files.length) return
+              event.preventDefault()
+              if (!locked && !working) materials.add(event.dataTransfer.files)
+            }}
+            onPaste={(event) => {
+              if (!event.clipboardData.files.length) return
+              event.preventDefault()
+              if (!locked && !working) materials.add(event.clipboardData.files)
+            }}
             onSubmit={(e) => {
               e.preventDefault()
               void send()
             }}
           >
+            <DraftMaterials draft={materials} disabled={locked} />
             <textarea
               aria-label="消息"
               autoFocus={linking}
@@ -655,9 +743,11 @@ export function Chat({ id, me, open }: ChatProps) {
               placeholder={
                 linking
                   ? '说明这次希望解决的问题…'
-                  : thread
-                    ? '继续讨论或安排下一步…'
-                    : '例如，活动页的库存为什么更新得慢？'
+                  : working?.status === 'running'
+                    ? '输入补充要求或下一轮的消息…'
+                    : thread
+                      ? '继续讨论或安排下一步…'
+                      : '例如，活动页的库存为什么更新得慢？'
               }
               onKeyDown={(e) => {
                 if (
@@ -671,21 +761,34 @@ export function Chat({ id, me, open }: ChatProps) {
                 }
               }}
             />
-            <div className="editor-bottom">
+            <div className="editor-bottom agent-bottom">
               <div className="engine">
                 <Terminal size={16} />
-                <b>OpenCode</b>
+                <b>工作 AI</b>
                 <span>模拟</span>
               </div>
-              <small>{active ? '本轮结束后可以发送' : 'Shift + Enter 换行'}</small>
-              <button
-                className="primary"
-                aria-label="发送"
-                disabled={!!active || locked || !text.trim()}
-              >
-                {busy ? '发送中' : '发送'}
-                <ArrowUp size={16} />
-              </button>
+              {working?.status === 'running' && thread?.agent ? (
+                <AgentDuringRun
+                  agent={working}
+                  options={thread.agent}
+                  text={text.trim()}
+                  act={act}
+                  disabled={locked || !!materials.files.length}
+                />
+              ) : (
+                <>
+                  {!working && <AgentControls draft={materials} disabled={locked || inProgress} />}
+                  <small>{inProgress ? '本轮结束后可以发送' : 'Shift + Enter 换行'}</small>
+                  <button
+                    className="primary"
+                    aria-label="发送"
+                    disabled={inProgress || locked || !text.trim() || materials.blocked}
+                  >
+                    {busy && !working ? '发送中' : '发送'}
+                    <ArrowUp size={16} />
+                  </button>
+                </>
+              )}
             </div>
           </form>
         )}
@@ -702,18 +805,20 @@ export function Chat({ id, me, open }: ChatProps) {
             </div>
             <div className="examples">
               <small>试试这样问</small>
-              {examples.map((example) => (
-                <button
-                  key={example}
-                  disabled={busy}
-                  onClick={() => {
-                    write(example)
-                    input.current?.focus()
-                  }}
-                >
-                  {example}
-                </button>
-              ))}
+              {[...examples, ...(materials.options?.capabilities.artifacts ? ['生成活动报表'] : [])].map(
+                (example) => (
+                  <button
+                    key={example}
+                    disabled={busy}
+                    onClick={() => {
+                      write(example)
+                      input.current?.focus()
+                    }}
+                  >
+                    {example}
+                  </button>
+                ),
+              )}
             </div>
           </>
         )}

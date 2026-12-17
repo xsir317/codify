@@ -62,3 +62,14 @@ export function retryId(previous: { id: string; key: string } | undefined, paylo
   const key = JSON.stringify(payload)
   return previous?.key === key ? previous : { id: crypto.randomUUID(), key }
 }
+
+export type AgentOperation =
+  | { action: 'answer'; questionId: string; text: string }
+  | { action: 'steer' | 'queue'; text: string }
+  | { action: 'withdraw'; queueId: string }
+  | { action: 'stop' | 'forceStop' }
+
+export function draftAfterAction(action: AgentOperation['action'], draft: string, queued?: string) {
+  if (action === 'steer' || action === 'queue') return ''
+  return action === 'answer' ? draft : draft || queued || ''
+}

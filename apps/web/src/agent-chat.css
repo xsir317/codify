@@ -1,0 +1,256 @@
+.editor .agent-bottom,
+.agent-controls,
+.agent-during,
+.draft-files,
+.agent-files,
+.draft-file,
+.agent-select,
+.agent-question > div,
+.agent-details summary,
+.agent-progress,
+.agent-queue,
+.agent-active > div,
+.agent-block {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.editor .agent-bottom {
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.agent-controls,
+.agent-during,
+.draft-files,
+.agent-files,
+.agent-active,
+.agent-block,
+.agent-question > div {
+  flex-wrap: wrap;
+}
+.agent-controls:empty {
+  display: none;
+}
+.agent-during {
+  margin-left: auto;
+}
+.editor .agent-bottom .agent-controls button,
+.editor .agent-bottom .agent-during button {
+  margin: 0;
+}
+.attach-file {
+  padding: 7px;
+  color: var(--accent);
+  background: var(--tint);
+}
+.agent-select {
+  position: relative;
+  background: var(--soft);
+  border-radius: 7px;
+}
+.agent-select svg {
+  pointer-events: none;
+  color: var(--sub);
+  position: absolute;
+  right: 5px;
+}
+.agent-select svg:first-child {
+  left: 7px;
+}
+.agent-select select {
+  appearance: none;
+  cursor: pointer;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  padding: 6px 22px 6px 9px;
+  font-size: 13px;
+  max-width: 150px;
+  text-overflow: ellipsis;
+}
+.agent-select svg + select {
+  padding-left: 27px;
+}
+.agent-select select:enabled:hover {
+  background: var(--tint);
+}
+.agent-select select:disabled {
+  cursor: default;
+}
+.draft-files {
+  margin: 12px 14px 0;
+}
+.agent-files {
+  margin: 10px 0 5px;
+}
+.question .agent-files {
+  justify-content: flex-end;
+}
+.draft-file,
+.agent-files a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px;
+  color: var(--accent);
+  font-size: 13px;
+  gap: 4px;
+}
+.agent-files a {
+  text-decoration: none;
+  padding: 7px 9px;
+  gap: 7px;
+}
+.draft-file button {
+  padding: 4px;
+  min-width: 0;
+  justify-content: start;
+}
+.draft-file button + button {
+  flex: none;
+}
+.draft-file img {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: contain;
+}
+.draft-file span,
+.agent-files a span {
+  max-width: 15em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.agent-preview {
+  overflow-wrap: anywhere;
+}
+.agent-preview pre,
+.agent-preview img {
+  max-height: 56dvh;
+  max-width: 100%;
+  margin: 12px 0;
+  background: var(--soft);
+}
+.agent-preview pre {
+  white-space: pre-wrap;
+  padding: 12px;
+  overflow-y: auto;
+}
+.agent-preview img {
+  display: block;
+  margin-inline: auto;
+}
+.agent-block,
+.agent-progress,
+.agent-notice,
+.agent-supplements,
+.agent-question,
+.agent-details {
+  font-size: 13px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.agent-block,
+.agent-notice {
+  color: var(--warn);
+}
+.agent-block {
+  padding: 4px 16px;
+}
+.agent-block button {
+  text-decoration: underline;
+}
+.agent-files a:hover,
+.agent-block button,
+.agent-progress {
+  color: var(--accent);
+}
+.agent-supplements,
+.agent-details,
+.agent-details summary {
+  color: var(--sub);
+  font-size: 12px;
+}
+.agent-details summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.agent-details[open] summary svg {
+  transform: rotate(180deg);
+}
+.agent-details > div {
+  display: flex;
+  gap: 2px 14px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.agent-details ul,
+.agent-supplements {
+  padding-left: 17px;
+  width: 100%;
+}
+.agent-question,
+.agent-queue {
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 10px;
+}
+.agent-question strong {
+  display: block;
+  font-size: 15px;
+  margin-bottom: 10px;
+}
+.agent-question button {
+  white-space: normal;
+  text-align: start;
+}
+.agent-queue {
+  color: var(--sub);
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.agent-queue span {
+  flex: 1;
+  overflow-wrap: anywhere;
+  max-height: 76px;
+  overflow: auto;
+}
+.agent-active > div {
+  margin-left: auto;
+}
+.agent-active .quiet {
+  color: var(--danger);
+}
+@media (max-width: 640px) {
+  .editor .agent-bottom {
+    gap: 5px;
+  }
+  .agent-bottom .engine > b,
+  .agent-bottom > small,
+  .agent-select svg:first-child {
+    display: none;
+  }
+  .agent-select svg + select {
+    padding-left: 9px;
+  }
+  .agent-controls {
+    gap: 4px;
+  }
+  .editor .agent-bottom .primary,
+  .agent-during button {
+    padding-inline: 10px;
+  }
+  .editor .agent-bottom .primary > svg {
+    display: none;
+  }
+  .agent-active {
+    gap: 4px;
+  }
+  .chat .composer {
+    max-height: 50dvh;
+    overflow-y: auto;
+  }
+}

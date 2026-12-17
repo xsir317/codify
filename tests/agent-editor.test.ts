@@ -5,6 +5,7 @@ import {
   attachmentWarning,
   retryId,
   fileWarning,
+  draftAfterAction,
 } from '../apps/web/src/agent-editor.ts'
 import { maxAgentFiles, maxAgentFileBytes } from '../packages/shared/src/agent-files.ts'
 
@@ -90,4 +91,14 @@ test('重发同一意图沿用标识，改变附件、模型或目标请求都�
   assert.equal(retryId(first, payload).id, first.id)
   for (const input of [{ fileIds: ['b'] }, { modelId: 'text' }, { requestId: 'different' }])
     assert.notEqual(retryId(first, { ...payload, ...input }).id, first.id)
+})
+
+test('撤回或停止时保留未发文字，不能覆盖新草稿', () => {
+  for (const action of ['withdraw', 'stop', 'forceStop'] as const) {
+    assert.equal(draftAfterAction(action, '', '下一条'), '下一条')
+    assert.equal(draftAfterAction(action, '新草稿', '下一条'), '新草稿')
+  }
+  assert.equal(draftAfterAction('answer', '正在写', undefined), '正在写')
+  assert.equal(draftAfterAction('steer', '补充', '下一条'), '')
+  assert.equal(draftAfterAction('queue', '下一条', undefined), '')
 })
