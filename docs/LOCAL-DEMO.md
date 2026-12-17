@@ -170,7 +170,9 @@ Dave 可在「技术裁决 → 我已处理」按任务编号回看两次裁决�
 
 ## 复验入口
 
-2026-12-17 在合成样本上完成 TypeScript 检查、前端构建、191 项本机测试、137 项集成测试、1 项独立容器检查和 15 组评审回放。浏览器检查覆盖桌面和手机视口。会话期限、回执异常和回滚重评的界面使用注入样本，接收端的实际状态与恢复路径另由数据库集成测试核对。
+2026-12-17 在合成样本上完成 TypeScript 检查、前端构建、201 项本机测试、138 项集成测试、1 项独立容器检查和 15 组评审回放。浏览器检查覆盖桌面和手机视口。会话期限、回执异常和回滚重评的界面使用注入样本，接收端的实际状态与恢复路径另由数据库集成测试核对。
+
+ADP-15 用两个未知名称的浏览器样本交叉验证能力，另用本机 OpenCode 预览只读核对项目设置、输入限制和已有五轮接入记录。此轮未向外部模型发新消息。
 
 安装与命令前提见[根目录说明](../README.md#本地开发)。以下命令分别覆盖不同范围，浏览器验证需先启动工作台。
 
@@ -183,6 +185,7 @@ Dave 可在「技术裁决 → 我已处理」按任务编号回看两次裁决�
 | `node tests/browser/chat.cjs` | 1440 和 390 像素视口复验对话、主干与环境、关闭、版本、技术暂停、模拟环境、PR 与项目差异 |
 | `node tests/browser/setup.cjs` | 独立演示实例验证配置修改、失败保护、历史恢复、环境重检与测试数据授权和撤销 |
 | `node tests/browser/agent-settings.cjs`、`node tests/browser/adapter.cjs` | 用独立实例和默认项目配置依次验证管理员设置、两种工作 AI、附件、中途交互及恢复。脚本会切换设置并恢复，不能指向日常演示端口 4317 |
+| `node tests/browser/adapter-contract.cjs` | 仅加载本机页面，拦截全部 API。用两个未知名称的引擎交叉验证项目限制、单行和多行消息、排队、追加与停止入口，不调用外部模型 |
 | `node tests/browser/opencode.cjs` | 手动选择运行。在另一个已配置浏览器依赖的终端设置 `$env:CODIFY_URL = 'http://127.0.0.1:4381'`。会启用真实引擎，发送四条消息，保留演示配置和 V2 模拟提测记录。禁止指向 4317 |
 | `pnpm test:browser demo` | 双身份排障、观摩、范围确认、交接、阻止、补证、修订、批准和模拟 PR |
 | `pnpm test:browser recovery` | 用合成事件演示结果未知与确定缺失的两种按钮，实际恢复逻辑在集成测试验证 |
@@ -198,6 +201,7 @@ pnpm test:browser demo
 node tests/browser/chat.cjs
 node tests/browser/agent-settings.cjs
 node tests/browser/adapter.cjs
+node tests/browser/adapter-contract.cjs
 docker compose -p codify-demo down
 ```
 
@@ -214,6 +218,7 @@ docker compose -p codify-demo down
 | ADP-01 至 08、10 的本机部分 | [能力和档位](../tests/agent-catalog.test.ts)、[派单](../tests/agent-dispatch.test.ts)、[事件](../tests/agent-bridge.test.ts)、[模拟引擎](../tests/work-adapter.test.ts)、[交互](../tests/integration/agent-work.test.ts)、[材料](../tests/integration/agent-files.test.ts)、[管理](../tests/integration/agent-settings.test.ts)、[工作台](../tests/browser/adapter.cjs)、[项目设置](../tests/browser/agent-settings.cjs) |
 | ADP-09 活动页 | [CLI 模拟回执](../tests/opencode-cli.test.ts)、[本机节点与控制面](../tests/integration/opencode.test.ts)、[真实浏览器用例](../tests/browser/opencode.cjs)、[实测报告](decisions/2026-12-17-opencode.md) |
 | ADP-11 至 14 | [通信协议](../tests/acp-rpc.test.ts)、[ACP 事件](../tests/opencode-acp.test.ts)、[路径选择与去重](../tests/opencode-routing.test.ts)、[真实会话用例](../tests/live/opencode-switch.ts)、[五轮实测](decisions/2026-12-17-dual-adapter.md) |
+| ADP-15 | [能力与默认值](../tests/agent-catalog.test.ts)、[输入与停止](../tests/agent-external-ui.test.ts)、[工作台交叉验证](../tests/browser/adapter-contract.cjs)、[管理设置](../tests/browser/agent-settings.cjs)、[请求权限与交接](../tests/integration/opencode.test.ts) |
 | SESSION-01 至 08 的本机部分 | [时间边界](../tests/agent-sessions.test.ts)、[会话隔离、权限与清理](../tests/integration/agent-sessions.test.ts)、[配对通信](../tests/integration/channel.test.ts)、[主干与分支保护](../tests/fresh-main.test.ts)、[新基线上的排查与交付](../tests/integration/fresh-main.test.ts)、[浏览器提示](../tests/browser/chat.cjs) |
 | SYNC-01 至 04 | [Git 三方合并](../tests/sync-main.test.ts)、[模拟冲突处理](../tests/merge-agent.test.ts)、[原对话、失效选择与交付限制](../tests/integration/thread-sync.test.ts) |
 | DEV-01 至 03 的本机部分 | [沙箱自测](../tests/development-terminal.test.ts)、[临时数据与撤权](../tests/test-data.test.ts)、[核对提测版本](../tests/integration/test-data.test.ts) |
