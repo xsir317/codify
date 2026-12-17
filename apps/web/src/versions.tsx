@@ -84,10 +84,10 @@ export function Versions({
           <small>
             {current.patch.changes.length} 个文件 ·{' '}
             {current.patch.exitCode === 0
-              ? '检查通过'
+              ? '自动检查通过'
               : current.patch.exitCode === null
-                ? '未检查'
-                : '检查失败'}
+                ? '未完成自动检查'
+                : '自动检查失败'}
           </small>
           {current.preview && <Preview page={current.preview} />}
           <button className="secondary" onClick={() => inspect(current.id)}>

@@ -30,7 +30,8 @@ function receipt(data: Order, generation: number): Delivery {
 }
 test('FLOW-01~04 模拟提测只改变测试。普通页面无额外会签，回执和当前版共同决定下一步', () => {
   const first = planRelease(initial)
-  assert.equal(first.view.progress, '开发中')
+  assert.equal(first.view.progress, '开发中 · 未测试')
+  assert.match(first.view.hint, /未提测.*不能上线/)
   assert.equal(first.view.next, 'DEPLOY_TEST')
   assert.match(first.view.actions.PUBLISH.reason!, /提测|提交测试/)
   assert.equal(first.view.actions.PUBLISH.binding, undefined)
@@ -38,7 +39,9 @@ test('FLOW-01~04 模拟提测只改变测试。普通页面无额外会签，回
   assert.equal(first.view.actions.DEPLOY_TEST.binding, digest(order))
   const test = receipt(order, 1)
   const submitted = planRelease({ ...initial, test, history: [test] })
-  assert.equal(submitted.view.progress, '已提交测试')
+  assert.equal(submitted.view.progress, '测试中')
+  assert.match(submitted.view.hint, /全部改动.*测试环境.*效果/)
+  assert.doesNotMatch(submitted.view.hint, /测试通过|验收通过/)
   assert.equal(submitted.view.next, 'PUBLISH')
   assert.equal(submitted.orders.PUBLISH?.testId, test.id)
   assert.equal(submitted.view.brand, undefined)
@@ -48,6 +51,25 @@ test('FLOW-01~04 模拟提测只改变测试。普通页面无额外会签，回
   assert.equal(done.view.actions.PUBLISH.binding, undefined)
   assert.equal(done.view.actions.ROLLBACK.binding, undefined)
   assert.equal(done.view.live.number, 1)
+})
+test('FLOW-05 测试环境只有 V1 时，V2 整版未测试，再提测才可确认发布', () => {
+  const test = receipt(planRelease(initial).orders.DEPLOY_TEST!, 1)
+  const current = {
+    ...initial,
+    candidate: { ...initial.candidate!, id: 'second', digest: 'def', number: 2 },
+    test,
+    history: [test],
+  }
+  const edited = planRelease(current)
+  assert.equal(edited.view.progress, '开发中 · 未测试')
+  assert.match(edited.view.hint, /测试环境仍是 V1.*V2.*未测试.*不能上线/)
+  assert.equal(edited.view.actions.PUBLISH.reason, edited.view.hint)
+  assert.equal(edited.view.next, 'DEPLOY_TEST')
+  assert.equal(edited.orders.PUBLISH, undefined)
+  const deployed = receipt(edited.orders.DEPLOY_TEST!, 2)
+  const ready = planRelease({ ...current, test: deployed, history: [test, deployed] })
+  assert.equal(ready.view.progress, '测试中')
+  assert.equal(ready.orders.PUBLISH?.testId, deployed.id)
 })
 test('FLOW-03、05 旧版失效，覆盖者仅可见代次。即使再部署同一内容，也不能沿用旧确认', () => {
   const order = planRelease(initial).orders.DEPLOY_TEST!
@@ -64,7 +86,9 @@ test('FLOW-03、05 旧版失效，覆盖者仅可见代次。即使再部署同�
   assert.equal(second.view.actions.PUBLISH.binding, undefined)
   const other = receipt({ ...order, threadId: 'private' }, 2)
   const replaced = planRelease({ ...initial, test: other, history: [test] })
+  assert.equal(replaced.view.progress, '开发中 · 未测试')
   assert.match(replaced.view.hint, /重新/)
+  assert.doesNotMatch(replaced.view.hint, /仍是 V/)
   assert.doesNotMatch(JSON.stringify(replaced.view), /private/)
   const again = receipt(replaced.orders.DEPLOY_TEST!, 3)
   const changed = planRelease({ ...initial, test: again, history: [test, again] })
@@ -114,6 +138,7 @@ test('FLOW-08 未核对结果之前不生成任何新指令', () => {
   const unknown = { ...receipt(planRelease(initial).orders.DEPLOY_TEST!, 1), status: 'UNKNOWN' as const }
   const result = planRelease({ ...initial, history: [unknown] })
   assert.deepEqual(result.orders, {})
+  assert.equal(result.view.progress, '待核对')
   assert.equal(result.view.next, 'CHECK')
   assert.ok(result.view.actions.CHECK.binding)
 })

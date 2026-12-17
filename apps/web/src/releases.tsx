@@ -228,10 +228,15 @@ export function NextStep({
       )}
       {view && (
         <div className="thread-action next-step">
-          <div>
-            <b className="release-state">
-              模拟 · V{view.draft} · {view.progress}
+          <div role="status">
+            <b className="release-state" data-progress={view.progress}>
+              V{view.draft} · {view.progress}
             </b>
+            {view.progress === '测试中' && view.test.deliveryId ? (
+              <TestPageLink href={testUrl(thread.id, view.test.deliveryId)} label="打开模拟测试页" />
+            ) : (
+              <span className="demo">模拟</span>
+            )}
             <small>{busy ? '正在处理' + commands[busy] + '…' : view.hint}</small>
           </div>
           {next && available ? (
@@ -252,6 +257,15 @@ export function NextStep({
   )
 }
 
+function TestPageLink({ href, label }: { href: string; label: string }) {
+  return (
+    <a className="test-page-link" target="_blank" rel="noopener" href={href}>
+      {label}
+      <ExternalLink size={14} />
+    </a>
+  )
+}
+
 function TestLink({ thread, id }: { thread: string; id: string }) {
   const [result, set] = useState('')
   const href = testUrl(thread, id)
@@ -265,10 +279,7 @@ function TestLink({ thread, id }: { thread: string; id: string }) {
   }
   return (
     <div className="test-link">
-      <a target="_blank" rel="noopener" href={href}>
-        打开测试页
-        <ExternalLink size={14} />
-      </a>
+      <TestPageLink href={href} label="打开测试页" />
       <button className="quiet" onClick={copy}>
         <Copy size={14} />
         复制链接

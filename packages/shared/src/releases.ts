@@ -37,7 +37,7 @@ export interface ReleaseView {
   simulated: true
   workflowVersion: number
   draft?: number
-  progress: '无改动' | '开发中' | '已提交测试' | '已上线' | '待核对'
+  progress: '无改动' | '开发中 · 未测试' | '测试中' | '已上线' | '待核对'
   test: ReleasePointer
   live: ReleasePointer
   next?: ReleaseAction

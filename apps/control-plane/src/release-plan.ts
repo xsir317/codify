@@ -70,7 +70,12 @@ export function planRelease(input: ReleaseContext) {
       : !reviewId
         ? '请先核对必要检查和评审依据。'
         : undefined)
-  const missingTest = wasTested ? '共享测试环境已更新，请重新提交测试。' : '本版尚未提测，请先提交测试。'
+  function missingTest() {
+    if (wasTested) return '共享测试环境已更新，本版不能上线，请重新提交测试。'
+    if (candidate && test.number && test.number < candidate.number)
+      return `测试环境仍是 V${test.number}，V${candidate.number} 的新改动未测试，不能上线。`
+    return '本版尚未提测，不能上线。请先提交测试。'
+  }
   const actions: ReleaseView['actions'] = {
     DEPLOY_TEST: {},
     PUBLISH: {},
@@ -86,7 +91,7 @@ export function planRelease(input: ReleaseContext) {
   const accepted = brand?.status === 'PASS'
   function brandReason() {
     if (block) return block
-    if (!tested) return missingTest
+    if (!tested) return missingTest()
     if (!grants.deploy) return '当前身份无权提交品牌验收。'
     if (!brand) return '品牌验收人当前无权查看本版。'
     if (accepted) return '本版已通过品牌验收。'
@@ -140,7 +145,7 @@ export function planRelease(input: ReleaseContext) {
     if (!grants.publish) return '当前身份没有模拟发布权。'
     if (block) return block
     if (online) return '本版已上线。'
-    if (!tested) return missingTest
+    if (!tested) return missingTest()
     if (brandRequired && !accepted) return '请先提交品牌验收。'
   }
   function rollbackReason() {
@@ -157,8 +162,8 @@ export function planRelease(input: ReleaseContext) {
     if (unknown) return { progress: '待核对', next: 'CHECK' }
     if (!candidate) return { progress: '无改动' }
     if (online) return { progress: '已上线' }
-    if (!tested) return { progress: '开发中', next: 'DEPLOY_TEST' }
-    return { progress: '已提交测试', next: brandRequired && !accepted ? 'REQUEST_BRAND' : 'PUBLISH' }
+    if (!tested) return { progress: '开发中 · 未测试', next: 'DEPLOY_TEST' }
+    return { progress: '测试中', next: brandRequired && !accepted ? 'REQUEST_BRAND' : 'PUBLISH' }
   }
   const status = progress()
   function hint() {
@@ -171,7 +176,7 @@ export function planRelease(input: ReleaseContext) {
     if (next === 'REQUEST_BRAND')
       return brand?.status === 'REVISE' ? '品牌验收已退回，可继续修改或再次提交。' : '请先提交品牌验收。'
     if (online) return '本版已模拟上线，可继续观察。'
-    return tested ? '请打开模拟测试页核对效果，满意后确认发布。' : missingTest
+    return tested ? '本版全部改动已进入测试环境。请查看效果，满意后再发布。' : missingTest()
   }
   const view: ReleaseView = {
     simulated: true,

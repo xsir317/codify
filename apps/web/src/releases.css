@@ -1,6 +1,5 @@
 .test-link,
-.pointer,
-.test-link a {
+.pointer {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -8,12 +7,15 @@
 .environment small {
   display: block;
 }
-.test-link a {
+.test-page-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--accent);
   font-size: 13px;
   text-decoration: none;
 }
-.test-link a:hover {
+.test-page-link:hover {
   text-decoration: underline;
 }
 .test-link {
@@ -35,11 +37,28 @@
   font-size: 13px;
 }
 .release-state {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 2px 9px;
+  border-radius: 6px;
   color: var(--accent);
+  background: var(--tint);
   font-size: 13px;
+}
+.release-state[data-progress='开发中 · 未测试'],
+.release-state[data-progress='待核对'] {
+  color: #8b5005;
+  background: #fff3dc;
+}
+.release-state[data-progress='已上线'] {
+  color: #126c4f;
+  background: #e6f7ef;
 }
 .next-step small {
   display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  text-wrap: balance;
 }
 .release-preview {
   display: grid;
