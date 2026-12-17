@@ -8,6 +8,7 @@
 
 - [首轮评审](reviews/2026-12-16-v0.1-docs-review.md)与[取舍 R1–R10](decisions/2026-12-16-v0.1-review-decisions.md)记录产品范围和人工裁决原则。
 - [第二轮复审](reviews/2026-12-16-v0.1-second-review.md)与[取舍 S1–S5](decisions/2026-12-16-v0.1-second-review-decisions.md)明确退回后由谁决定、哪些能力延后和 M1 实验组合。
+- [首次试用反馈与多轮对话](decisions/2026-12-17-task-conversation.md)对照查清即止和提测后返工两种走法，明确由使用者关闭任务。当前演示仍以单轮执行和交付为主。
 
 ## 按问题阅读
 
