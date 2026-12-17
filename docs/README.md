@@ -4,6 +4,8 @@
 
 ## 本轮更新
 
+[工作 Agent 适配器契约 v1](specs/06-WORK-AGENT-ADAPTER.md)定义新引擎的接入边界。下一步按 [ADP 开发项](BACKLOG.md#工作-agent-适配器)拆分现有模拟链路。统一接口和增加的交互尚未实现。
+
 [工作台改版决策](decisions/2026-12-17-workbench-plan.md)更新本轮范围。M4 从同一对话的追问、连续修改到使用者关闭，M5 验证项目差异以及模拟提测、上线和回滚，M6 做真实团队与引擎对照。真实发布系统保持独立。
 
 - [首轮评审](reviews/2026-12-16-v0.1-docs-review.md)与[取舍 R1–R10](decisions/2026-12-16-v0.1-review-decisions.md)记录产品范围和人工裁决原则。
@@ -26,6 +28,7 @@
 | 如何在不分发完整仓库的情况下工作？ | [03 · Runner 与 Agent 适配](specs/03-ADAPTER-AND-RUNNER.md) | 授权快照、沙箱、通信、证据、重试和特性分支交付 |
 | 各角色看到什么，如何接手和复核？ | [04 · 工作台与流程](specs/04-UI-AND-WORKFLOWS.md) | 多轮对话、版本对照、提测返工、发布、回滚与项目流程 |
 | 怎么验证技术暂停有效，正常工作又不会频繁受阻？ | [05 · 验收标准与试点评估](specs/05-ACCEPTANCE-CRITERIA.md) | CHAT 和 FLOW 验收、已有回归、样本对照、防护与试点评估 |
+| 接入新工作 AI 要实现什么？ | [06 · 工作 Agent 适配器契约](specs/06-WORK-AGENT-ADAPTER.md) | 能力声明、统一输入输出、原生会话、中途交互和异常处理 |
 
 ## 贯穿文档的例子
 
