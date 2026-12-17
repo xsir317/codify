@@ -4,14 +4,56 @@ import {
   agentOptions,
   type AgentPolicy,
   initialAgentSettings as first,
+  probeAgent,
 } from '../packages/shared/src/agent-catalog.ts'
-import { changeAgentSettings } from '../apps/control-plane/src/agent-settings.ts'
+import { changeAgentSettings, liveOptions } from '../apps/control-plane/src/agent-settings.ts'
 
 const [original, other] = first.policies as [AgentPolicy, AgentPolicy]
 const vision = original.models[0]!
 const text = original.models[1]!
 const update = (policy: AgentPolicy, current = first) =>
   changeAgentSettings(current, { version: current.version, engine: policy.engine, policy }, 'alice')
+
+test('ADP-15 接入方式由服务端登记，不能跨引擎使用或从浏览器增补', () => {
+  const engine = 'lab-worker'
+  const probe = {
+    ...probeAgent(other.engine),
+    engine,
+    transports: [{ id: 'sdk', label: '项目客户端' }],
+  }
+  const policy = { ...other, engine }
+  const current = { ...first, policies: [...first.policies, policy] }
+  const save = (patch: object) =>
+    changeAgentSettings(
+      current,
+      { version: current.version, engine, policy: { ...policy, ...patch } },
+      'alice',
+      [probe],
+    )
+  assert.equal(save({ transport: 'sdk' }).policies.at(-1)?.transport, 'sdk')
+  assert.equal(save({}).engine, engine)
+  for (const transport of ['cli', 'auto', 'SDK']) assert.throws(() => save({ transport }), /接入方式/)
+  assert.throws(() => save({ transport: 'extra', transports: [{ id: 'extra' }] }))
+  assert.throws(() => save({ transport: 'sdk', capabilities: { queue: true } }))
+})
+
+test('ADP-15 其他引擎的连接状态和版本不受本机 OpenCode 心跳影响', async () => {
+  const tx = {
+    select: () => ({
+      from: () => ({ where: () => [{ version: 'local', seenAt: new Date() }] }),
+    }),
+  } as unknown as Parameters<typeof liveOptions>[0]
+  const native = probeAgent('opencode')
+  const probe = { ...native, engine: 'lab-worker', engineVersion: 'lab-1' }
+  const options = { ...agentOptions({ ...first, engine: native.engine }), engine: 'lab-worker' }
+  assert.equal((await liveOptions(tx, 'demo', options)).external?.online, false)
+  await liveOptions(tx, 'demo', probe)
+  assert.equal(probe.external?.online, false)
+  assert.equal(probe.engineVersion, 'lab-1')
+  await liveOptions(tx, 'demo', native)
+  assert.equal(native.external?.online, true)
+  assert.equal(native.engineVersion, 'local')
+})
 
 test('ADP-11 旧配置按自动接入，已绑定 OpenCode 的会话下一轮读取当前项目设置', () => {
   const native = { ...first.policies.find((p) => p.engine === 'opencode')! }

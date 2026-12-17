@@ -7,6 +7,63 @@ const baseURL = process.env.CODIFY_URL || 'http://127.0.0.1:4381'
 const output = process.env.CODIFY_SCREENSHOTS || join(tmpdir(), 'codify-browser')
 const endpoint = '/api/admin/projects/order-center/agent-settings'
 
+// The registry and settings write are entirely local to this page.
+async function verifyRegisteredEngine(page) {
+  const engine = 'lab-worker'
+  const model = { id: 'lab', label: '实验模型', efforts: [], capabilities: { queue: true } }
+  const probe = {
+    engine,
+    label: '实验引擎',
+    contractVersion: 1,
+    adapterVersion: '2',
+    engineVersion: '3',
+    models: [model],
+    transports: [
+      { id: 'direct', label: '直连', description: '连接项目节点' },
+      { id: 'sdk', label: '项目客户端', description: '由客户端管理连接' },
+    ],
+    external: {
+      destination: 'lab/model',
+      online: true,
+      description: '仅限实验文档',
+      onlineHint: '项目节点可用',
+      offlineHint: '请联系实验室',
+    },
+  }
+  let policy = {
+    engine,
+    defaultModelId: model.id,
+    models: [{ id: model.id, efforts: [] }],
+    allowModel: false,
+    allowEffort: false,
+  }
+  let version = 1
+  await page.route('**' + endpoint, (route) => {
+    if (route.request().method() === 'POST') {
+      policy = route.request().postDataJSON().policy
+      probe.external.online = false
+      version++
+    }
+    const settings = { version, engine, policies: [policy] }
+    return route.fulfill({ json: { settings, probes: [probe] } })
+  })
+  await page.reload()
+  const panel = page.locator('.agent-settings')
+  const mode = panel.getByLabel('接入方式', { exact: true })
+  assert.equal(await mode.inputValue(), 'direct')
+  assert.match(await panel.innerText(), /连接项目节点/)
+  assert.match(await panel.innerText(), /下轮排队/)
+  assert.doesNotMatch(await panel.innerText(), /本轮追加|普通活动页|本机桥接/)
+  await panel.getByText('项目节点可用').waitFor()
+  await panel.getByText('仅限实验文档').waitFor()
+  await mode.selectOption({ label: '项目客户端' })
+  await panel.getByText('由客户端管理连接').waitFor()
+  await panel.getByRole('button', { name: '保存工作 AI 配置' }).click()
+  await panel.getByText('请联系实验室').waitFor()
+  assert.equal(policy.transport, 'sdk')
+  assert.equal(await mode.inputValue(), 'sdk')
+}
+
 async function main() {
   assert.ok(
     /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(baseURL) && !baseURL.endsWith(':4317'),
@@ -101,7 +158,9 @@ async function main() {
         assert.deepEqual((await read()).policies, first.policies)
       }
     }
-    console.log('工作 AI 配置、固定组合、切换引擎及还原通过', output)
+    await verifyRegisteredEngine(page)
+    assert.deepEqual(errors, [])
+    console.log('工作 AI 配置、固定组合、切换引擎、还原与新引擎登记通过', output)
   } finally {
     await browser.close()
   }

@@ -7,6 +7,7 @@ import {
   initialAgentSettings,
   type AgentSettings,
   type AgentOptions,
+  type AgentProbe,
 } from '../../../packages/shared/src/agent-catalog.ts'
 import type { Role } from '../../../packages/shared/src/model.ts'
 import { ApiError } from './api-error.ts'
@@ -19,7 +20,7 @@ const update = z.strictObject({
   engine: id,
   policy: z.strictObject({
     engine: id,
-    transport: z.enum(['auto', 'acp', 'cli']).optional(),
+    transport: id.optional(),
     allowModel: z.boolean(),
     allowEffort: z.boolean(),
     defaultModelId: id,
@@ -40,13 +41,14 @@ export function changeAgentSettings(
   current: AgentSettings,
   body: unknown,
   actor: string,
+  probes = agentProbes(),
 ): AgentSettings {
   const { version, engine, policy } = update.parse(body)
   if (version !== current.version) throw new ApiError(409, '工作 AI 配置已变化，请重新载入。')
-  const probe = agentProbes().find((item) => item.engine === engine)
+  const probe = probes.find((item) => item.engine === engine)
   if (!probe || engine !== policy.engine) throw new ApiError(400, '请选择已登记的工作引擎。')
-  if (policy.transport !== undefined && engine !== 'opencode')
-    throw new ApiError(400, '仅 OpenCode 可以选择接入方式。')
+  if (policy.transport !== undefined && !probe.transports?.some((item) => item.id === policy.transport))
+    throw new ApiError(400, '当前引擎未提供所选接入方式。')
   const ids = new Set(policy.models.map((m) => m.id))
   if (ids.size !== policy.models.length || !ids.has(policy.defaultModelId))
     throw new ApiError(400, '模型列表重复或缺少默认模型。')
@@ -86,8 +88,16 @@ async function bridgeVersion(tx: Transaction, projectId: string) {
   const [node] = await tx.select().from(openCodeNodes).where(eq(openCodeNodes.projectId, projectId))
   if (node && Date.now() - node.seenAt.getTime() < 10000) return node.version
 }
-export async function liveOptions(tx: Transaction, projectId: string, options: AgentOptions) {
-  if (options.external) options.external.online = !!(await bridgeVersion(tx, projectId))
+export async function liveOptions<T extends AgentOptions | AgentProbe>(
+  tx: Transaction,
+  projectId: string,
+  options: T,
+) {
+  if (options.engine === 'opencode' && options.external) {
+    const version = await bridgeVersion(tx, projectId)
+    options.external.online = !!version
+    if (version && 'engineVersion' in options) options.engineVersion = version
+  }
   return options
 }
 
@@ -117,17 +127,13 @@ export function registerAgentSettings(
       const manager = await store.getRole(project, user.actorId, tx)
       if (!row || !manager?.active || !manager.manage) throw new ApiError(403, '需要项目管理权。')
       const current = await readAgentSettings(tx, project)
-      const version = await bridgeVersion(tx, project)
       const probes = agentProbes()
-      for (const p of probes)
-        if (p.external && version) {
-          p.external.online = true
-          p.engineVersion = version
-        }
+      for (const probe of probes) await liveOptions(tx, project, probe)
       if (!save) return { settings: current, probes }
-      const settings = changeAgentSettings(current, req.body, manager.actorId)
-      if (settings.engine === 'opencode' && !version)
-        throw new ApiError(409, '本机 OpenCode 未连接，请先启动 pnpm opencode。')
+      const settings = changeAgentSettings(current, req.body, manager.actorId, probes)
+      const external = probes.find((item) => item.engine === settings.engine)?.external
+      if (external && !external.online)
+        throw new ApiError(409, external.offlineHint ?? '工作 AI 暂不可用，请确认连接。')
       await tx
         .insert(agentSettings)
         .values({ projectId: project, data: settings })

@@ -9,11 +9,6 @@ import './agent-settings.css'
 
 type Config = { settings: AgentSettings; probes: AgentProbe[] }
 type Allowed = AgentPolicy['models'][number]
-const transports = [
-  { id: 'auto', label: '自动（推荐）' },
-  { id: 'acp', label: '固定 ACP' },
-  { id: 'cli', label: '固定 CLI' },
-] as const
 
 function ModelRules({
   probe,
@@ -48,6 +43,7 @@ function ModelRules({
           c.textDelta && '分段回复',
           c.questions && '提问',
           c.steer && '本轮追加',
+          c.queue && '下轮排队',
           c.artifacts && '文件下载',
           c.usage && '用量',
           c.forceStop && '强制停止',
@@ -149,6 +145,8 @@ export function AgentSettingsPanel({ project }: { project: string }) {
   const existing = settings.policies.find((item) => item.engine === (draft?.engine ?? settings.engine))!
   const policy = draft ?? existing
   const probe = probes.find((item) => item.engine === policy.engine)!
+  const { external, transports = [] } = probe
+  const transport = transports.find((item) => item.id === (policy.transport ?? transports[0]?.id))
   const enabled = probe.models.filter((m) => policy.models.some((item) => item.id === m.id))
   function change(update: Partial<AgentPolicy>) {
     setDraft({ ...policy, ...update })
@@ -233,43 +231,37 @@ export function AgentSettingsPanel({ project }: { project: string }) {
               {probe.canChangeEffortPerTurn ? '可逐轮调整强度' : '不可逐轮调整强度'}
             </small>
           </label>
-          {policy.engine === 'opencode' && (
+          {transports.length > 0 && (
             <label>
               接入方式
               <select
                 aria-label="接入方式"
-                value={policy.transport ?? 'auto'}
-                onChange={(e) =>
-                  change({ transport: transports.find((t) => t.id === e.target.value)?.id })
-                }
+                value={transport?.id ?? ''}
+                onChange={(e) => change({ transport: e.target.value })}
               >
+                {!transport && (
+                  <option value="" disabled>
+                    原接入方式已失效，请重新选择
+                  </option>
+                )}
                 {transports.map(({ id, label }) => (
                   <option key={id} value={id}>
                     {label}
                   </option>
                 ))}
               </select>
-              <small>已有 OpenCode 会话从下一轮生效</small>
+              <small>该引擎的已有会话从下一轮生效</small>
+              {transport?.description && <small>{transport.description}</small>}
             </label>
           )}
         </div>
-        {probe.external && (
+        {external && (
           <div className="external-info">
-            <b>真实工作 AI · {probe.external.destination}</b>
-            <small className={probe.external.online ? 'green' : 'amber'}>
-              {probe.external.online ? '本机桥接已连接' : '本机桥接未连接，请启动后刷新'}
+            <b>真实工作 AI · {external.destination}</b>
+            <small className={external.online ? 'green' : 'amber'}>
+              {external.online ? (external.onlineHint ?? '已连接') : (external.offlineHint ?? '未连接')}
             </small>
-            <p>
-              成员的消息和活动页样本会发送到此服务，可能产生费用。只开放普通活动页的讨论、标题和按钮文案修改。
-              请仅使用合成内容，提测、上线和回滚仍为模拟。
-            </p>
-            {policy.engine === 'opencode' && (
-              <p>
-                {!policy.transport || policy.transport === 'auto'
-                  ? '自动模式仅在确认请求尚未发出且权限与输入要求一致时，尝试一次备用方式。'
-                  : '固定方式不可用时，本轮停止，不会自动切换。'}
-              </p>
-            )}
+            <p>{external.description ?? '成员的消息将发送到此服务，可能产生费用。'}</p>
           </div>
         )}
         <ModelRules probe={probe} policy={policy} change={change} />
