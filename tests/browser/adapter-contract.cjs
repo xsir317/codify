@@ -2,6 +2,46 @@ const assert = require('node:assert/strict')
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const baseURL = process.env.CODIFY_URL || 'http://127.0.0.1:4381'
 
+async function checkEdit(page, thread, button) {
+  const task = {
+    id: 'edit',
+    revisionId: 'rev',
+    version: 2,
+    title: '修改标题',
+    status: 'QUEUED',
+    baseCommitSha: 'abc1234',
+    events: [],
+    advice: [],
+    reviews: [],
+    history: [],
+  }
+  const turn = thread.turns[0]
+  turn.runId = task.id
+  turn.text = task.title
+  thread.runs = [task]
+  thread.closeReason = '处理中'
+  // Both snapshots have a queued task. Only the first has an active agent request.
+  for (const isActive of [true, false]) {
+    turn.agent.isActive = isActive
+    await page.reload()
+    await button('停止本轮').waitFor()
+    const canQueue = await button('安排到下一轮').isVisible()
+    const response = page.waitForResponse((res) => res.request().method() === 'POST')
+    await button('停止本轮').click()
+    const request = (await response).request()
+    const body = request.postDataJSON()
+    if (isActive) {
+      assert.equal(request.url(), baseURL + '/api/threads/sample/agent-actions')
+      assert.equal(body.action, 'stop')
+      assert.equal(body.requestId, turn.agent.requestId)
+    } else {
+      assert.equal(request.url(), baseURL + '/api/tasks/edit/cancel')
+      assert.deepEqual(body, { revisionId: task.revisionId, version: task.version })
+    }
+    assert.equal(canQueue, isActive)
+  }
+}
+
 async function check(browser, external) {
   const page = await browser.newPage({ baseURL, serviceWorkers: 'block' })
   page.setDefaultTimeout(5000)
@@ -42,6 +82,8 @@ async function check(browser, external) {
     if (origin !== baseURL) return route.abort()
     if (req.method() === 'GET' && !pathname.startsWith('/api/')) return route.continue()
     if (req.method() === 'GET' && data[pathname]) return route.fulfill({ json: data[pathname] })
+    if (req.method() === 'POST' && pathname === '/api/tasks/edit/cancel')
+      return route.fulfill({ json: {} })
     if (
       req.method() === 'POST' &&
       ['/api/threads', '/api/threads/sample/agent-actions'].includes(pathname)
@@ -49,7 +91,13 @@ async function check(browser, external) {
       const body = req.postDataJSON()
       posted.push(body)
       if (pathname === '/api/threads') {
-        const turn = { requestId: 'test', modelId: agent.modelId, status: 'running', external }
+        const turn = {
+          requestId: 'test',
+          modelId: agent.modelId,
+          status: 'running',
+          external,
+          isActive: true,
+        }
         data['/api/threads/sample'] = {
           id: 'sample',
           project: body.project,
@@ -104,6 +152,7 @@ async function check(browser, external) {
   assert.equal(posted[1].requestId, 'test')
   assert.equal(posted[1].text, external ? multiline : '核对颜色')
   assert.equal(posted.length, 2)
+  if (external) await checkEdit(page, data['/api/threads/sample'], button)
   assert.deepEqual(errors, [])
   await page.close()
 }
@@ -114,7 +163,7 @@ async function main() {
   try {
     await check(browser, true)
     await check(browser, false)
-    console.log('未知引擎的项目范围、输入限制、环境入口、排队与追加通过')
+    console.log('未知引擎的项目范围、输入限制、环境入口、排队与追加、分阶段停止均通过')
   } finally {
     await browser.close()
   }
