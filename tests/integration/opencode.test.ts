@@ -4,11 +4,10 @@ import { randomUUID } from 'node:crypto'
 import { projects } from '../../apps/control-plane/src/schema.ts'
 import { session } from './session.ts'
 import { openCodeWorker } from '../../apps/control-plane/src/opencode-worker.ts'
-import type { OpenCodeJob } from '../../packages/shared/src/opencode.ts'
+import type { OpenCodeJob, OpenCodeProgress } from '../../packages/shared/src/opencode.ts'
 import type { ThreadView } from '../../packages/shared/src/threads.ts'
 import type { ReleaseView } from '../../packages/shared/src/releases.ts'
 
-const msg = (text: string) => ({ clientMessageId: randomUUID(), text, settingsVersion: 2 })
 async function start(t: TestContext) {
   const native = 'ses_' + randomUUID()
   const env = await session(t)
@@ -19,11 +18,23 @@ async function start(t: TestContext) {
   const policy = (await alice(path))
     .json()
     .settings.policies.find((p: { engine: string }) => p.engine === 'opencode')
-  const configure = () => alice(path, { engine: 'opencode', version: 1, policy })
+  let settingsVersion = 1
+  const configure = (transport?: 'acp' | 'cli') =>
+    alice(path, {
+      engine: 'opencode',
+      version: settingsVersion,
+      policy: transport ? { ...policy, transport } : policy,
+    })
+  const switchTo = async (transport?: 'acp' | 'cli') => {
+    const response = await configure(transport)
+    assert.equal(response.statusCode, 200, response.body)
+    settingsVersion++
+  }
   const worker = openCodeWorker(store, project.id)
   assert.equal((await configure()).statusCode, 409)
   await worker.heartbeat('2.5.1')
-  assert.equal((await configure()).statusCode, 200)
+  await switchTo()
+  const msg = (text: string) => ({ clientMessageId: randomUUID(), text, settingsVersion })
   const first = { project: 'activity', ...msg('先看看页面标题，不要动代码') }
   assert.equal((await call('threads', { ...first, settingsVersion: undefined })).statusCode, 409)
   const created = await call('threads', first)
@@ -35,6 +46,15 @@ async function start(t: TestContext) {
   const read = async () => (await call(url)).json<ThreadView>()
   const send = async (text: string) =>
     call(url + '/messages', { version: (await read()).version, ...msg(text) })
+  const stop = async (job: OpenCodeJob) => {
+    const response = await call(url + '/agent-actions', {
+      action: 'stop',
+      operationId: randomUUID(),
+      requestId: job.requestId,
+      version: (await read()).version,
+    })
+    assert.equal(response.statusCode, 200, response.body)
+  }
   const claim = async () => {
     const job = await worker.claim()
     assert.ok(job)
@@ -49,8 +69,88 @@ async function start(t: TestContext) {
       page,
       tools: page === job.page ? ['read'] : ['read', 'edit'],
     })
-  return { ...env, worker, first, claim, finish, read, send, url, call, native }
+  return { ...env, worker, first, claim, finish, read, send, url, call, native, switchTo, stop }
 }
+
+test('ADP-11 自动备用如实记录，按项目设置双向切换并保留原会话，拒绝不匹配的回执', async (t) => {
+  const { worker, claim, read, send, native, switchTo } = await start(t)
+  const first = await claim()
+  assert.equal(first.transport, 'auto')
+  const reply = { ok: true as const, sessionId: native, text: '已核对', page: first.page, tools: [] }
+  await worker.finish(first, { ...reply, transport: 'cli', fallback: true })
+  for (const transport of ['acp', 'cli'] as const) {
+    await switchTo(transport)
+    assert.equal((await send('请继续讨论')).statusCode, 200)
+    const job = await claim()
+    assert.equal(job.transport, transport)
+    assert.equal(job.bindingId, first.bindingId)
+    assert.equal(job.sessionId, native)
+    await worker.finish(job, { ...reply, transport })
+  }
+  const turns = (await read()).turns
+  assert.deepEqual(
+    turns.map((turn) => turn.agent?.transport),
+    ['cli', 'acp', 'cli'],
+  )
+  assert.equal(turns[0]?.agent?.fallback, true)
+  await send('请再核对一次')
+  await worker.finish(await claim(), { ...reply, transport: 'acp', text: '错误接入结果' })
+  const view = await read()
+  assert.equal(view.turns.at(-1)?.agent?.status, 'failed')
+  assert.equal(view.session?.status, 'EXPIRED')
+  assert.ok(!JSON.stringify(view).includes('错误接入结果'))
+})
+
+test('ADP-12 仅显示本轮经过核验的进度，拒绝未授权阶段和任意文本', async (t) => {
+  const { worker, claim, read, send, finish } = await start(t)
+  const job = await claim()
+  assert.equal(await worker.valid(job, 'reading'), true)
+  const reading = await read()
+  assert.match(reading.turns[0]!.agent!.progress!, /读取活动页/)
+  for (const update of ['reading', 'editing', '不应展示'] as OpenCodeProgress[])
+    assert.equal(await worker.valid(job, update), true)
+  const unchanged = await read()
+  assert.equal(unchanged.version, reading.version)
+  assert.equal(unchanged.updatedAt, reading.updatedAt)
+  await worker.valid(job, 'responding')
+  assert.match((await read()).turns[0]!.agent!.progress!, /答复/)
+  await finish(job)
+  assert.equal((await read()).turns[0]!.agent!.progress, undefined)
+  await send('把按钮改成查询库存')
+  const edit = await claim()
+  assert.equal(await worker.valid(job, 'responding'), false)
+  assert.equal(await worker.valid(edit, 'editing'), true)
+  assert.match((await read()).turns.at(-1)!.agent!.progress!, /修改活动页/)
+})
+
+test('ADP-12 明确停止未改动的原会话可继续，拒绝迟到结果和错误会话的停止确认', async (t) => {
+  const { worker, claim, finish, read, send, native, stop } = await start(t)
+  await finish(await claim())
+  await send('把按钮改成查询库存')
+  const edit = await claim()
+  await stop(edit)
+  assert.equal(await worker.valid(edit, 'editing'), false)
+  const cancelled = {
+    ok: false,
+    reason: 'cancelled',
+    transport: 'acp',
+    confirmedSessionId: native,
+  } as const
+  await worker.finish(edit, cancelled)
+  await finish(edit, edit.page.replace('查看库存', '查询库存'))
+  const view = await read()
+  assert.equal(view.turns.at(-1)?.agent?.status, 'cancelled')
+  assert.equal(view.candidates.length, 0)
+  assert.equal(view.session?.status, 'ACTIVE')
+  assert.ok(!JSON.stringify(view).includes(native))
+  assert.equal((await send('继续讨论')).statusCode, 200)
+  const next = await claim()
+  assert.equal(next.sessionId, native)
+  assert.equal(next.page, edit.page)
+  await stop(next)
+  await worker.finish(next, { ...cancelled, confirmedSessionId: 'ses_mismatch111111' })
+  assert.equal((await read()).session?.status, 'EXPIRED')
+})
 
 test('ADP-09 真实边界复用原生会话，签名后只核验实际代码，提测后改动不准直接发布', async (t) => {
   const { worker, first, claim, finish, read, send, url, call, run, get, native } = await start(t)
@@ -162,16 +262,9 @@ test('ADP-09 错误会话或失联只停用原绑定，不重发，不生成候�
   assert.equal(await run(), false)
 })
 test('ADP-09 读权限变更后不提交模型输出，取消等待回执且拒绝迟到结果', async (t) => {
-  const { worker, claim, finish, read, call, url, send, changeRole } = await start(t)
+  const { worker, claim, finish, read, stop, send, changeRole } = await start(t)
   const job = await claim()
-  const v = await read()
-  const stopped = await call(url + '/agent-actions', {
-    action: 'stop',
-    operationId: randomUUID(),
-    requestId: job.requestId,
-    version: v.version,
-  })
-  assert.equal(stopped.statusCode, 200, stopped.body)
+  await stop(job)
   assert.equal(await worker.valid(job), false)
   assert.equal((await send('下一轮')).statusCode, 409)
   await finish(job)

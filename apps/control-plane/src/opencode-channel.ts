@@ -1,16 +1,20 @@
-import type { OpenCodeJob, OpenCodeResult } from '../../../packages/shared/src/opencode.ts'
+import type {
+  OpenCodeJob,
+  OpenCodeProgress,
+  OpenCodeResult,
+} from '../../../packages/shared/src/opencode.ts'
 
 interface Worker {
   heartbeat(version: string): Promise<void>
   cleanup(): Promise<string | undefined>
   cleaned(id: string): Promise<void>
   claim(): Promise<OpenCodeJob | undefined>
-  valid(job: OpenCodeJob): Promise<boolean>
+  valid(job: OpenCodeJob, progress?: OpenCodeProgress): Promise<boolean>
   finish(job: OpenCodeJob, result: OpenCodeResult): Promise<unknown>
 }
 export type BridgeRequest =
   | { type: 'start'; version: string }
-  | { type: 'poll' }
+  | { type: 'poll'; progress?: OpenCodeProgress }
   | { type: 'finish'; requestId: string; result: OpenCodeResult }
   | { type: 'cleaned'; bindingId: string }
 export type BridgeReply = { job?: OpenCodeJob; dispose?: string; abort?: boolean }
@@ -27,7 +31,7 @@ export function bridgeSession(worker: Worker) {
     if (!version) throw new Error('尚未登记节点')
     if (command.type === 'poll') {
       await worker.heartbeat(version)
-      if (active) return { abort: !(await worker.valid(active)) }
+      if (active) return { abort: !(await worker.valid(active, command.progress)) }
       dispose ??= await worker.cleanup()
       if (dispose) return { dispose }
       active = await worker.claim()

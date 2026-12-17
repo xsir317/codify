@@ -11,6 +11,7 @@ import {
   type AgentOptions,
   type AgentProbe,
 } from '../../../packages/shared/src/agent-catalog.ts'
+import type { OpenCodeJob, OpenCodeProgress } from '../../../packages/shared/src/opencode.ts'
 import { interpret } from './chat-input.ts'
 import { nativePlan } from './opencode-policy.ts'
 import { ApiError } from './api-error.ts'
@@ -36,7 +37,11 @@ export interface AgentRun {
     phase: 'pending' | 'claimed' | 'stopping' | 'settled'
     mode: 'discuss' | 'edit'
     page: string
+    transport?: OpenCodeJob['transport']
+    progress?: OpenCodeProgress
   }
+  transport?: AgentTurnView['transport']
+  fallback?: boolean
   requestId: string
   agentSessionRef: string
   engine: string
@@ -235,6 +240,12 @@ function adapter(engine: string, send: WorkAdapter['send']): WorkAdapter {
   }
 }
 
+const progressText: Record<OpenCodeProgress, string> = {
+  reading: '正在读取活动页…',
+  editing: '正在修改活动页…',
+  responding: '正在整理答复…',
+}
+
 // The committed inbox is the handoff. Only the local worker may start an external call.
 const native: WorkAdapter = {
   probe: () => probeAgent('opencode'),
@@ -254,11 +265,11 @@ const native: WorkAdapter = {
       modelId: options.modelId,
       engine: options.engine,
       settingsVersion: options.settingsVersion,
-      external: { phase: 'pending', mode, page },
+      external: { phase: 'pending', mode, page, transport: options.external?.transport ?? 'auto' },
     }
   },
   inspect(run) {
-    const phase = run.external!.phase
+    const { phase, progress } = run.external!
     if (phase !== 'settled')
       return {
         status: 'running',
@@ -268,7 +279,9 @@ const native: WorkAdapter = {
             ? '正在核对停止结果…'
             : phase === 'pending'
               ? '等待本机执行节点…'
-              : '工作 AI 正在处理…',
+              : progress
+                ? progressText[progress]
+                : '工作 AI 正在处理…',
       }
     return { status: run.stopped ? 'cancelled' : run.failed ? 'failed' : 'completed', text: run.output }
   },

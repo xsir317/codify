@@ -1,5 +1,9 @@
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
-import type { OpenCodeJob, OpenCodeResult } from '../../../packages/shared/src/opencode.ts'
+import type {
+  OpenCodeJob,
+  OpenCodeProgress,
+  OpenCodeResult,
+} from '../../../packages/shared/src/opencode.ts'
 import { openCodeInitialPage, openCodePagePath } from '../../../packages/shared/src/opencode-page.ts'
 import { sampleHead } from '../../../packages/shared/src/assets.ts'
 import { readable } from '../../../packages/shared/src/scope.ts'
@@ -35,6 +39,15 @@ async function persist(tx: Transaction, { thread }: Lock) {
     .where(eq(threads.id, thread.id))
 }
 
+function matchesTransport(expected: OpenCodeJob['transport'], result: OpenCodeResult) {
+  const { transport, fallback } = result
+  if (fallback !== undefined && typeof fallback !== 'boolean') return false
+  // Legacy CLI replies lack this evidence. Never accept them for a pinned route.
+  if (transport === undefined) return !fallback && (!result.ok || expected === 'auto')
+  if (transport !== 'cli' && transport !== 'acp') return false
+  return expected === 'auto' || (!fallback && transport === expected)
+}
+
 // Only the authenticated local Docker exec channel drives this worker. No HTTP endpoint
 // accepts model outputs or a browser-supplied session, directory or provider.
 export function openCodeWorker(store: Store, projectId: string) {
@@ -52,7 +65,6 @@ export function openCodeWorker(store: Store, projectId: string) {
     if (
       thread.data.status !== 'OPEN' ||
       thread.data.project !== 'activity' ||
-      work.phase === 'stopping' ||
       run.endAt <= store.sessions.now()
     )
       return false
@@ -134,9 +146,17 @@ export function openCodeWorker(store: Store, projectId: string) {
       const allowed = await authorize(tx, c, task)
       const ref = await binding(tx, c)
       const dispatched = work.phase !== 'pending'
+      const routeMatches = matchesTransport(work.transport ?? 'auto', result)
+      const { transport, fallback } = result
+      if (transport === 'cli' || transport === 'acp') {
+        run.transport = transport
+        if (typeof fallback === 'boolean') run.fallback = fallback
+      }
       let message = '工作授权或项目选项已变化，未采用本轮结果。'
       let accepted = false
-      if (!result.ok) {
+      if (!routeMatches) {
+        message = '本轮接入方式与项目设置不符，未采用结果。'
+      } else if (!result.ok) {
         message = {
           unavailable: 'OpenCode 暂不可用。本轮未完成，请检查本机连接。',
           lost: '原生会话已丢失，请新开关联对话。',
@@ -193,12 +213,19 @@ export function openCodeWorker(store: Store, projectId: string) {
         c.item.notice = run.output
         if (task && task.status === 'QUEUED')
           transition(task, run.stopped ? 'CANCELLED' : 'FAILED', run.output)
-        // Do not continue a history that may contain rejected or unconfirmed work.
-        if (
-          ref &&
-          dispatched &&
-          (result.ok || result.reason !== 'unavailable' || !ref.providerSession)
-        ) {
+        // Only the host can confirm a clean ACP cancellation on an existing session.
+        const confirmedStop =
+          allowed &&
+          work.phase === 'stopping' &&
+          transport === 'acp' &&
+          !result.ok &&
+          result.reason === 'cancelled' &&
+          result.confirmedSessionId === ref?.providerSession
+        const reusable =
+          routeMatches &&
+          !!ref?.providerSession &&
+          (confirmedStop || (!result.ok && result.reason === 'unavailable'))
+        if (ref && dispatched && !reusable) {
           await tx
             .update(agentSessions)
             .set({ endedAt: new Date(), endReason: 'lost' })
@@ -245,6 +272,7 @@ export function openCodeWorker(store: Store, projectId: string) {
       await persist(tx, c)
       return {
         requestId: c.run.requestId,
+        transport: c.work.transport ?? 'auto',
         bindingId: ref.bindingId,
         sessionId: ref.providerSession ?? undefined,
         text: c.turn.text,
@@ -271,11 +299,23 @@ export function openCodeWorker(store: Store, projectId: string) {
         return fn(tx, c)
     })
   }
-  async function valid(job: OpenCodeJob) {
+  async function valid(job: OpenCodeJob, progress?: OpenCodeProgress) {
     return (
-      (await withJob(job, async (tx, c) =>
-        authorize(tx, c, c.turn.runId ? await store.load(tx, c.turn.runId, true) : undefined),
-      )) ?? false
+      (await withJob(job, async (tx, c) => {
+        if (c.work.phase === 'stopping') return false
+        const task = c.turn.runId ? await store.load(tx, c.turn.runId, true) : undefined
+        if (!(await authorize(tx, c, task))) return false
+        if (
+          progress !== c.work.progress &&
+          (progress === 'reading' ||
+            progress === 'responding' ||
+            (progress === 'editing' && c.work.mode === 'edit'))
+        ) {
+          c.work.progress = progress
+          await persist(tx, c)
+        }
+        return true
+      })) ?? false
     )
   }
   async function expire(tx: Transaction, id: string) {

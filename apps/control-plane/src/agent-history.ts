@@ -174,7 +174,7 @@ export async function describeAgent(
     if (task && run.external && permitted && run.output && status === 'completed')
       turn.answer = run.output + ' ' + turn.answer
     turn.agent = {
-      ...(run.external ? { external: true } : {}),
+      ...(run.external ? { external: true, transport: run.transport, fallback: run.fallback } : {}),
       requestId: run.requestId,
       status,
       modelId: run.modelId,
