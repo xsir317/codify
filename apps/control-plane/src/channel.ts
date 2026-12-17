@@ -13,8 +13,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
 import { WebSocketServer, WebSocket } from 'ws'
+import { checkSyncResult, type MainSyncRequest } from '../../../packages/shared/src/main-sync.ts'
 import {
   checkEnvelope,
+  maxChannelBytes,
   type Envelope,
   type MainAnswer,
   type MainQuery,
@@ -68,33 +70,53 @@ function mainQueries(socket: WebSocket, sessionId: string) {
   socket.once('close', () => {
     for (const finish of waiting.values()) finish()
   })
-  function resolveMain(projectId: string) {
-    return new Promise<string>((resolve, reject) => {
+  function query(data: MainQuery) {
+    return new Promise<MainAnswer>((resolve, reject) => {
       const id = randomUUID()
       const request: Envelope<MainQuery> = {
         version: 1,
         id,
         sessionId,
         sentAt: Date.now(),
-        data: { type: 'main:query', projectId },
+        data,
       }
       function finish(answer?: MainAnswer) {
         clearTimeout(timeout)
         waiting.delete(id)
-        if (
-          answer?.projectId === projectId &&
-          typeof answer.sha === 'string' &&
-          /^[0-9a-f]{40}$/.test(answer.sha)
-        )
-          resolve(answer.sha)
+        if (answer) resolve(answer)
         else reject(new Error('无法核实主干提交'))
       }
-      const timeout = setTimeout(finish, 3000)
+      const serialized = JSON.stringify(request)
+      if (Buffer.byteLength(serialized) > maxChannelBytes) throw new Error('主干比较请求过大')
+      const timeout = setTimeout(finish, data.type === 'main:query' ? 3000 : 10000)
       waiting.set(id, finish)
-      socket.send(JSON.stringify(request))
+      socket.send(serialized)
     })
   }
-  return { socket, resolveMain, waiting }
+  async function resolveMain(projectId: string) {
+    const answer = await query({ type: 'main:query', projectId })
+    if (
+      answer.type !== 'main:answer' ||
+      answer.projectId !== projectId ||
+      typeof answer.sha !== 'string' ||
+      !/^[0-9a-f]{40}$/.test(answer.sha)
+    )
+      throw new Error('无法核实主干提交')
+    return answer.sha
+  }
+  async function syncMain(request: MainSyncRequest) {
+    const answer = await query({ type: 'main:sync', request })
+    if (
+      answer.type !== 'main:sync-answer' ||
+      answer.projectId !== request.projectId ||
+      answer.base !== request.base ||
+      !answer.result
+    )
+      throw new Error('无法核实主干改动')
+    checkSyncResult(request, answer.result)
+    return answer.result
+  }
+  return { socket, resolveMain, syncMain, waiting }
 }
 
 export async function openChannel(
@@ -108,7 +130,7 @@ export async function openChannel(
   const ws = new WebSocketServer({
     server,
     path: '/ws/runner',
-    maxPayload: 262144,
+    maxPayload: maxChannelBytes,
     perMessageDeflate: false,
     verifyClient: ({ req }: { req: IncomingMessage }) => {
       const input = Buffer.from(req.headers.authorization ?? '')
@@ -148,7 +170,7 @@ export async function openChannel(
         const action = request.data
         // An HTTP transaction can hold a lock needed by a pending node action.
         // Resolve its read-only query independently of that serial queue.
-        if (action.type === 'main:answer') {
+        if (action.type === 'main:answer' || action.type === 'main:sync-answer') {
           checkEnvelope(request, sessionId, Date.now())
           queries.waiting.get(request.id)?.(action)
           return
@@ -181,6 +203,10 @@ export async function openChannel(
     resolveMain: async (projectId: string) => {
       if (current?.socket.readyState !== WebSocket.OPEN) throw new Error('执行节点已离线')
       return current.resolveMain(projectId)
+    },
+    syncMain: async (request: MainSyncRequest) => {
+      if (current?.socket.readyState !== WebSocket.OPEN) throw new Error('执行节点已离线')
+      return current.syncMain(request)
     },
     port: (server.address() as { port: number }).port,
     close: async () => {

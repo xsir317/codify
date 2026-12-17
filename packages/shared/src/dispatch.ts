@@ -107,7 +107,7 @@ export interface Dispatch {
   parentChanges?: Change[]
 }
 
-function checkedFiles(changes: Change[], allowed: (path: string) => boolean) {
+export function checkedFiles(changes: Change[], allowed: (path: string) => boolean) {
   const byPath = new Map<string, Change>()
   for (const c of changes) {
     if (
@@ -164,7 +164,10 @@ export function checkedDelta(
       target.syncFrom === target.baseCommitSha ||
       !parent ||
       work.kind === 'diagnose' ||
-      !isDeepStrictEqual(changes, parent)
+      !isDeepStrictEqual(
+        checkedFiles(changes, (p) => writable(scope, p)),
+        checkedFiles(parent, (p) => writable(scope, p)),
+      )
     )
       throw new Error('同步检查只能验证已核对的主干与原任务改动')
     return []

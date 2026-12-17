@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
 import WebSocket from 'ws'
+import type { MainSyncRequest, MainSyncResult } from '../../../packages/shared/src/main-sync.ts'
 import {
   checkEnvelope,
+  maxChannelBytes,
   type Envelope,
   type MainAnswer,
   type MainQuery,
@@ -18,6 +20,7 @@ export async function connectNode(
   url: string,
   pair: string,
   resolveMain?: (projectId: string) => string,
+  syncMain?: (request: MainSyncRequest) => MainSyncResult,
 ) {
   if (!url.startsWith('wss://')) throw new Error('需要 WSS 通道')
   const read = (name: string) => readFileSync(join(pair, name))
@@ -25,7 +28,7 @@ export async function connectNode(
   const socket = new WebSocket(url, {
     ca: read('channel.crt'),
     handshakeTimeout: 5000,
-    maxPayload: 262144,
+    maxPayload: maxChannelBytes,
     perMessageDeflate: false,
     headers: { Authorization: 'Bearer ' + read('node.token').toString(), 'X-Codify-Runner': 'local' },
   })
@@ -57,22 +60,33 @@ export async function connectNode(
     try {
       const reply = JSON.parse(raw.toString()) as Envelope<Reply | MainQuery>
       checkEnvelope(reply, sessionId, Date.now())
-      if (reply.data.type === 'main:query') {
-        const { projectId } = reply.data
-        let sha = null
+      if (reply.data.type === 'main:query' || reply.data.type === 'main:sync') {
+        const query = reply.data
+        let data: MainAnswer
+        if (query.type === 'main:query') {
+          data = { type: 'main:answer', projectId: query.projectId, sha: null }
+        } else {
+          const { projectId, base } = query.request
+          data = { type: 'main:sync-answer', projectId, base, result: null }
+        }
         try {
-          sha = resolveMain?.(projectId) ?? null
+          if (data.type === 'main:answer') data.sha = resolveMain?.(data.projectId) ?? null
+          else if (query.type === 'main:sync') data.result = syncMain?.(query.request) ?? null
         } catch {
-          // A missing ref or unreadable remote is never replaced with the fixture.
+          // Do not forward raw Git errors, file content or stale results.
         }
         const answer: Envelope<MainAnswer> = {
           version: 1,
           sessionId,
           id: reply.id,
           sentAt: Date.now(),
-          data: { type: 'main:answer', projectId, sha },
+          data,
         }
-        socket.send(JSON.stringify(answer))
+        const serialized = JSON.stringify(answer)
+        if (data.type === 'main:sync-answer' && Buffer.byteLength(serialized) > maxChannelBytes) {
+          data.result = null
+          socket.send(JSON.stringify(answer))
+        } else socket.send(serialized)
         return
       }
       pending.get(reply.id)?.resolve(reply.data)

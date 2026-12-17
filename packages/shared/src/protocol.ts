@@ -11,6 +11,7 @@ export type DeliveryOrder =
   | { type: 'delivery:probe'; spec: DeliverySpec; step: DeliveryStep; commandId: string; commit: string }
 import type { ImportJob, Metadata } from './assets.ts'
 import type { Dispatch, Target } from './dispatch.ts'
+import type { MainSyncRequest, MainSyncResult } from './main-sync.ts'
 import type { RunResult, Step } from './model.ts'
 
 export type NodeAction =
@@ -33,10 +34,16 @@ export type Reply =
   | { type: 'dispatch'; target: Target; packet: Dispatch }
   | { type: 'start'; until: number }
 
-// An independent request from the control plane over the same paired socket.
-// It never supplies a repository path, credentials, branch name or SHA.
-export type MainQuery = { type: 'main:query'; projectId: string }
-export type MainAnswer = { type: 'main:answer'; projectId: string; sha: string | null }
+// Independent read-only requests over the paired socket. The caller may supply
+// the pinned base but never a repository path, branch name or target SHA.
+export type MainQuery =
+  | { type: 'main:query'; projectId: string }
+  | { type: 'main:sync'; request: MainSyncRequest }
+export type MainAnswer =
+  | { type: 'main:answer'; projectId: string; sha: string | null }
+  | { type: 'main:sync-answer'; projectId: string; base: string; result: MainSyncResult | null }
+
+export const maxChannelBytes = 262144
 
 export interface Envelope<T> {
   version: 1
