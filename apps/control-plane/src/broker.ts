@@ -38,6 +38,17 @@ const resultSchema = z.union([
     patch: z.strictObject({
       changes,
       incremental: changes.optional(),
+      verification: z
+        .array(
+          z.strictObject({
+            phase: z.enum(['red', 'green', 'regression']),
+            exitCode: z.number().int().nullable(),
+            requests: z.number().int().nonnegative().max(2).optional(),
+            detail: z.string().max(120),
+          }),
+        )
+        .max(3)
+        .optional(),
       impact: z
         .union([
           z.strictObject({ type: z.enum(['NONE', 'LOCAL']) }),

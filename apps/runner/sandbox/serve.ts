@@ -6,7 +6,12 @@ import { fileURLToPath } from 'node:url'
 
 const base = '/exchange'
 
-async function execute(dir: string, entry: 'worker' | 'check', work: unknown, until: number) {
+async function execute(
+  dir: string,
+  entry: 'worker' | 'check' | 'double-click',
+  work: unknown,
+  until: number,
+) {
   const request = join(dir, 'job.json')
   const cache = join(dir, 'cache')
   const executable = fileURLToPath(new URL('./' + entry + '.ts', import.meta.url))
@@ -41,6 +46,30 @@ async function execute(dir: string, entry: 'worker' | 'check', work: unknown, un
   })
 }
 
+async function probe(dir: string, until: number) {
+  const { exitCode, stdout } = await execute(dir, 'double-click', {}, until)
+  // An exception also exits 1. Only the completed probe reports a request count.
+  const requests = stdout === 'requests=2\n' ? 2 : stdout === 'requests=1\n' ? 1 : undefined
+  return { exitCode, requests }
+}
+
+async function perform(dir: string, work: { kind: string }, until: number) {
+  const reproduce = work.kind === 'dedupe' && !existsSync(join(dir, 'work/activity/page/click.mjs'))
+  const red = reproduce ? await probe(dir, until) : undefined
+  if (red && (red.exitCode !== 1 || red.requests !== 2)) return JSON.stringify({ red, exitCode: null })
+  if (existsSync(join(dir, 'stop'))) return 'null'
+  const agent = await execute(dir, 'worker', work, until)
+  if (agent.exitCode !== 0 || existsSync(join(dir, 'stop'))) return 'null'
+  if (work.kind === 'diagnose') return agent.stdout
+  writeFileSync(join(dir, 'cache', 'checking'), '1', { flag: 'wx' })
+  const green = reproduce ? await probe(dir, until) : undefined
+  if (green && (green.exitCode !== 0 || green.requests !== 1))
+    return JSON.stringify({ red, green, exitCode: null })
+  if (existsSync(join(dir, 'stop'))) return 'null'
+  const check = await execute(dir, 'check', work, until)
+  return JSON.stringify({ red, green, exitCode: check.exitCode })
+}
+
 async function run(dir: string) {
   const request = join(dir, 'job.json')
   const cache = join(dir, 'cache')
@@ -51,17 +80,7 @@ async function run(dir: string) {
     writeFileSync(output, 'null', { flag: 'wx' })
     return
   }
-  const agent = await execute(dir, 'worker', work, until)
-  if (!existsSync(request)) return
-  let result = 'null'
-  if (agent.exitCode === 0 && !existsSync(join(dir, 'stop'))) {
-    if (work.kind === 'diagnose') result = agent.stdout
-    else {
-      writeFileSync(join(cache, 'checking'), '1', { flag: 'wx' })
-      const check = await execute(dir, 'check', work, until)
-      result = JSON.stringify({ exitCode: check.exitCode })
-    }
-  }
+  const result = await perform(dir, work, until)
   if (!existsSync(request)) return
   writeFileSync(output + '.tmp', result, { flag: 'wx' })
   renameSync(output + '.tmp', output)

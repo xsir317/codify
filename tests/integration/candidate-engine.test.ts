@@ -12,6 +12,11 @@ import { preview } from '../../apps/control-plane/src/artifacts.ts'
 import { createFixture } from '../../packages/sample/src/fixture.ts'
 import { runSandbox } from '../../apps/runner/src/sandbox.ts'
 import { digest } from '../../packages/shared/src/sign.ts'
+import { session } from './session.ts'
+import { evaluateStep } from '../../apps/control-plane/src/workflow.ts'
+import { requestDelivery } from '../../apps/control-plane/src/deliveries.ts'
+import { sampleRemote } from '../../apps/runner/src/local-delivery.ts'
+import { textGit } from '../../apps/runner/src/git.ts'
 import { sampleReview } from '../gate.ts'
 
 function setup(t: test.TestContext, actor = demoRoles.mira) {
@@ -122,4 +127,88 @@ test('父版与固定原文不匹配时，在写入、启动 Agent 前拒绝并�
   const { result, steps } = await run('copy', v1.changes)
   assert.equal(result.ok, false)
   assert.deepEqual(steps, [])
+})
+test('Docker 双击样本实测两次请求，修复后仅发一次，回归继续覆盖先前行为，重复操作无新候选', async (t) => {
+  const { edit } = setup(t)
+  const style = await edit('style')
+  assert.deepEqual(
+    style.verification?.map((v) => v.phase),
+    ['regression'],
+  )
+  assert.ok(style.untested.some((x) => /视觉|人工/.test(x)))
+  const fixed = await edit('dedupe', style.changes)
+  assert.deepEqual(
+    fixed.verification?.map(({ phase, exitCode, requests }) => [phase, exitCode, requests]),
+    [
+      ['red', 1, 2],
+      ['green', 0, 1],
+      ['regression', 0, undefined],
+    ],
+  )
+  assert.match(fixed.verification![2]!.detail, /重试/)
+  assert.equal(fixed.incremental![0]?.path, 'activity/page/click.mjs')
+  assert.deepEqual(preview(fixed.changes), { title: '冬日活动', accent: true, dedupe: true })
+  const repeat = await edit('dedupe', fixed.changes)
+  assert.deepEqual(repeat.incremental, [])
+  assert.deepEqual(
+    repeat.verification?.map((v) => v.phase),
+    ['regression'],
+  )
+  const next = await edit('timestamp', fixed.changes)
+  assert.match(next.verification![0]!.detail, /重试/)
+  assert.equal(preview(next.changes)?.dedupe, true)
+})
+test('模拟父版本缺失按钮，检查脚本异常不会被当作完成预期失败的证据', async (t) => {
+  const { edit, run } = setup(t)
+  const copy = await edit('copy')
+  copy.changes[0]!.after!.text = '<main></main>\n'
+  const { task, result } = await run('dedupe', copy.changes)
+  assert.equal(task.status, 'FAILED')
+  assert.ok(result.ok && result.patch)
+  assert.notEqual(result.patch.exitCode, 0)
+  assert.deepEqual(result.patch.incremental, [])
+  const rows = result.patch.verification!
+  assert.equal(rows[0]!.phase, 'red')
+  assert.equal(rows[0]!.requests, undefined)
+  assert.match(rows[0]!.detail, /无法|异常/)
+  assert.equal(rows[1]!.exitCode, null)
+  assert.equal(rows[2]!.exitCode, null)
+})
+test('经控制面、数据库与 Runner 流转后，本地 PR 重建含样式和双击修复的累计版本', async (t) => {
+  const { store, get, run, project, runner } = await session(t)
+  const actor = (await store.getRole(project.id, 'lin'))!
+  const threadId = randomUUID()
+  async function turn(kind: Work['kind'], changes?: Change[]) {
+    const task = createTask(project, actor, { kind, instruction: kind })
+    task.workflow.chat = {
+      threadId,
+      project: 'pr',
+      ...(changes ? { parent: { id: randomUUID(), digest: digest(changes), changes } } : {}),
+    }
+    await store.db.transaction(async (tx) => {
+      await evaluateStep(tx, task, actor)
+      await store.insert(tx, task)
+    })
+    assert.ok(await run())
+    const next = await get(task.id)
+    assert.equal(next.status, 'READY', JSON.stringify(next.events))
+    const result = next.attempts.at(-1)!.result
+    assert.ok(result?.ok && result.patch)
+    return { next, patch: result.patch }
+  }
+  const v1 = await turn('style')
+  const { next, patch } = await turn('dedupe', v1.patch.changes)
+  assert.equal(patch.incremental?.length, 1)
+  assert.equal(patch.changes.length, 2)
+  assert.equal(patch.verification?.[0]?.requests, 2)
+  assert.ok(await requestDelivery(store, actor, next.id, next.events.length, next.revisions[0]!.id))
+  await run()
+  await run()
+  const done = await get(next.id)
+  assert.equal(done.status, 'COMPLETED')
+  const remote = sampleRemote(runner)
+  const delivered = done.workflow.delivery!.pushed!
+  for (const c of patch.changes)
+    assert.equal(textGit(remote, 'show', delivered + ':' + c.path), c.after!.text.trim())
+  assert.equal(textGit(remote, 'rev-parse', 'main'), project.baseCommitSha)
 })

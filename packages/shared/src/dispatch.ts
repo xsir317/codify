@@ -27,7 +27,7 @@ export const inventoryKinds = [
   'cache',
   'compat',
 ] as const
-const pageKinds = ['style', 'copy', 'timestamp', 'label', 'compact'] as const
+const pageKinds = ['style', 'copy', 'timestamp', 'label', 'compact', 'dedupe'] as const
 export const workKinds = ['diagnose', ...pageKinds, 'price', ...inventoryKinds] as const
 export function workFamily(kind: Work['kind']) {
   if (kind === 'price') return 'pricing'
@@ -44,6 +44,7 @@ export function filesFor(kind: Work['kind']) {
     timestamp: ['activity/page/index.html'],
     label: ['activity/page/index.html'],
     compact: ['activity/page/style.css'],
+    dedupe: ['activity/page/click.mjs'],
     price: ['pricing/discount.mjs'],
     regional: ['activity/stock.mjs'],
     global: ['activity/audience.json'],
@@ -79,7 +80,10 @@ export function featureBranch(target: Pick<Target, 'taskId' | 'revisionId'>) {
 function permissions(target: Target, work: Work, scope: GitScope, at: number, allow: boolean) {
   if (Object.keys(work).length !== 1 || !supports(work, scope)) throw new Error('不支持的执行请求')
   const allowCreatePr =
-    allow === true && scope.workspaceMode === 'write_isolated' && work.kind !== 'diagnose'
+    allow === true &&
+    (!target.threadId || target.chatProject === 'pr') &&
+    scope.workspaceMode === 'write_isolated' &&
+    work.kind !== 'diagnose'
   const git = { ...scope, allowCreatePr, targetBranch: allowCreatePr ? featureBranch(target) : null }
   return {
     ...target,

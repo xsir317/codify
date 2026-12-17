@@ -5,7 +5,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { prefix } from '../../../packages/shared/src/scope.ts'
 import { inspectChanges } from './changes.ts'
 import type { Fixture } from '../../../packages/sample/src/fixture.ts'
-import { workspaceScope, type Dispatch } from '../../../packages/shared/src/dispatch.ts'
+import type { Verification } from '../../../packages/shared/src/artifacts.ts'
+import { workFamily, workspaceScope, type Dispatch } from '../../../packages/shared/src/dispatch.ts'
 import type { Step, RunResult, Failure } from '../../../packages/shared/src/model.ts'
 import { prepareWorkspace } from './prepare.ts'
 import { verifyDiagnosis } from './diagnosis.ts'
@@ -22,6 +23,17 @@ export interface SandboxJob {
   signal?: AbortSignal
   online?: () => boolean
   limit?: () => number
+}
+
+function clickEvidence(
+  phase: 'red' | 'green',
+  probe?: { exitCode: number | null; requests?: number },
+): Verification {
+  if (!probe) return { phase, exitCode: null, detail: '前置检查未满足，未运行' }
+  const { exitCode, requests } = probe
+  if (exitCode !== null && !Number.isInteger(exitCode)) throw new Error('检查结果格式无效')
+  if (requests !== 1 && requests !== 2) return { phase, exitCode, detail: '检查异常，无法确认请求次数' }
+  return { phase, exitCode, requests, detail: '连续点击两次，发出 ' + requests + ' 次模拟库存请求' }
 }
 
 export async function runSandbox(job: SandboxJob): Promise<RunResult> {
@@ -102,6 +114,21 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
     } else {
       if (!raw || (!Number.isInteger(raw.exitCode) && raw.exitCode !== null))
         throw new Error('工作进程未正常完成')
+      const verification: Verification[] = []
+      const clickFile = 'activity/page/click.mjs'
+      if (work.kind === 'dedupe' && !prior.some((f) => f.path === clickFile))
+        verification.push(clickEvidence('red', raw.red), clickEvidence('green', raw.green))
+      const page = workFamily(work.kind) === 'page'
+      const detail = files.some((f) => f.path === clickFile)
+        ? '页面结构、连续点击去重、请求结束后再次点击及失败重试'
+        : page
+          ? '页面标题、按钮、样式与本轮模板断言'
+          : '页面结构与本轮样本断言'
+      verification.push({
+        phase: 'regression',
+        exitCode: raw.exitCode,
+        detail: raw.exitCode === null ? '未运行或无法取得退出结果' : detail,
+      })
       result = {
         ok: true,
         diagnosis: null,
@@ -110,7 +137,8 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
           ...(m.threadId ? { incremental: delta.changes } : {}),
           impact: extractImpact(files, inspection.changes),
           exitCode: raw.exitCode,
-          untested: ['真实接口', '浏览器兼容性'],
+          verification,
+          untested: ['真实接口', '浏览器兼容性', ...(page ? ['视觉效果需人工确认'] : [])],
         },
         elapsedMs: 0,
         cleaned: true,

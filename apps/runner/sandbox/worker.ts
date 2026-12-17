@@ -14,7 +14,9 @@ const work = JSON.parse(process.argv[2]!)
 if (
   process.getuid?.() !== 1000 ||
   canWrite('.') ||
-  (['diagnose', 'style', 'copy', 'timestamp', 'label', 'compact', 'price'].includes(work.kind) &&
+  (['diagnose', 'style', 'copy', 'timestamp', 'label', 'compact', 'dedupe', 'price'].includes(
+    work.kind,
+  ) &&
     canWrite('activity/stock.mjs')) ||
   existsSync('/var/run/docker.sock') ||
   Object.values(networkInterfaces())
@@ -43,6 +45,15 @@ if (work.kind === 'diagnose') {
       file,
       original.replace('</main>', '<p>上次更新时间 <time data-stock-time>--:--</time></p></main>'),
     )
+} else if (work.kind === 'dedupe') {
+  writeFileSync(
+    'activity/page/click.mjs',
+    `export function stockClick(request) {
+  let pending
+  return () => pending ??= request().finally(() => { pending = undefined })
+}
+`,
+  )
 } else if (work.kind === 'price') {
   if (canWrite('activity/page/index.html')) throw new Error('计价任务不得修改页面')
   writeFileSync('pricing/discount.mjs', 'export const discount = 0.75\n')

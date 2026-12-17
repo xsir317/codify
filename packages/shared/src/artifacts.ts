@@ -17,7 +17,14 @@ export type Inspection =
   | { safe: true; changes: Change[] }
   | { safe: false; changes: []; blockedCount: number }
 
+export interface Verification {
+  phase: 'red' | 'green' | 'regression'
+  exitCode: number | null
+  requests?: number
+  detail: string
+}
 export interface Patch {
+  verification?: Verification[]
   changes: Change[]
   /** Host-observed delta against the previous candidate, including reversions. */
   incremental?: Change[]
@@ -30,4 +37,5 @@ export interface PagePreview {
   accent: boolean
   timestampLabel?: string
   compact?: boolean
+  dedupe?: boolean
 }

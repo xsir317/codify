@@ -13,6 +13,7 @@ export const titles: Record<CreateRequest['kind'], string> = {
   timestamp: '显示上次取数时间',
   label: '澄清库存时间标签',
   compact: '适配小屏排版',
+  dedupe: '避免连续点击重复请求',
   mixed: '改按钮和计价',
   price: '修改计价规则',
   regional: '小范围活动',

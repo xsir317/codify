@@ -99,6 +99,7 @@ export function checkJob(job: DeliveryJob) {
     !t.projectId ||
     !t.actorId ||
     !t.policyVersion ||
+    (t.threadId && t.chatProject !== 'pr') ||
     !Number.isSafeInteger(s.createdAt) ||
     s.createdAt <= 0 ||
     !fingerprint.test(s.subjectDigest) ||

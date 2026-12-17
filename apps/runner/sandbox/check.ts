@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -19,6 +19,17 @@ if (work.kind === 'compact')
 if (work.kind === 'price')
   assert.equal(readFileSync('pricing/discount.mjs', 'utf8').trim(), 'export const discount = 0.75')
 // Import only inside the unprivileged, networkless test process.
+if (work.kind === 'dedupe' || existsSync('activity/page/click.mjs')) {
+  const { stockClick } = await import(pathToFileURL(join(process.cwd(), 'activity/page/click.mjs')).href)
+  let calls = 0
+  const click = stockClick(async () => {
+    if (++calls === 2) throw new Error('模拟请求失败')
+    return calls
+  })
+  assert.deepEqual(await Promise.all([click(), click()]), [1, 1])
+  await assert.rejects(click(), /模拟请求失败/)
+  assert.equal(await click(), 3)
+}
 if (work.kind === 'compat') {
   const { label } = await import(pathToFileURL(join(process.cwd(), 'activity/stock-label.mjs')).href)
   assert.equal(label({ available: 13 }), 13)

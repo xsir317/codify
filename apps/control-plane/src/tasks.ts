@@ -25,6 +25,7 @@ import {
   type Attempt,
   type RunResult,
 } from '../../../packages/shared/src/model.ts'
+import type { Patch } from '../../../packages/shared/src/artifacts.ts'
 import { assertMember, scopeFor, policyVersion } from './roles.ts'
 
 const paths: Partial<Record<TaskStatus, TaskStatus[]>> = {
@@ -259,6 +260,22 @@ export function progress(task: Task, id: string, seq: number, step: Step) {
   note(task, progressLabels[step], ['diagnosing', 'editing'].includes(step) ? 'agent' : 'runner')
 }
 
+function checkedEvidence(patch: Patch, requiresReproduction: boolean) {
+  const checks = patch.verification
+  const regression = checks?.at(-1)
+  if (!checks || regression?.phase !== 'regression' || regression.exitCode !== 0) return false
+  if (!requiresReproduction) return checks.length === 1
+  const [red, green] = checks
+  return (
+    checks.length === 3 &&
+    red?.phase === 'red' &&
+    red.exitCode === 1 &&
+    red.requests === 2 &&
+    green?.phase === 'green' &&
+    green.exitCode === 0 &&
+    green.requests === 1
+  )
+}
 export function report(task: Task, id: string, result: RunResult) {
   const attempt = attemptFor(task, id)
   if (attempt.finishedAt) return
@@ -283,7 +300,7 @@ export function report(task: Task, id: string, result: RunResult) {
     const patch = result.patch
     const { manifest, work, parentChanges } = attempt.packet
     try {
-      if (!patch || !patch.changes.length) throw new Error('缺少候选变更')
+      if (!patch || (!patch.changes.length && patch.exitCode === 0)) throw new Error('缺少候选变更')
       const delta = checkedDelta(manifest, work, manifest.git, patch.changes, parentChanges)
       if ((manifest.threadId || patch.incremental) && !isDeepStrictEqual(delta, patch.incremental))
         throw new Error('增量与累计补丁不符')
@@ -293,7 +310,16 @@ export function report(task: Task, id: string, result: RunResult) {
       return
     }
     transition(task, 'CHECKING', '已核对真实文件与允许修改的范围', 'runner')
-    if (patch?.exitCode !== 0) {
+    if (
+      patch.exitCode === 0 &&
+      (manifest.threadId || kind === 'dedupe' || patch.verification) &&
+      !checkedEvidence(patch, kind === 'dedupe' && patch.incremental?.length !== 0)
+    ) {
+      attempt.result = { ...result, diagnosis: null, patch: { ...patch, exitCode: null } }
+      transition(task, 'FAILED', '必要检查缺少有效的运行证据，不能交付', 'runner')
+      return
+    }
+    if (patch.exitCode !== 0) {
       transition(task, 'FAILED', '隔离检查未通过，不交付改动', 'runner')
       return
     }

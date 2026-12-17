@@ -1,3 +1,4 @@
+import { filesFor, workFamily } from '../../../packages/shared/src/dispatch.ts'
 import { safePath, readable, writable } from '../../../packages/shared/src/scope.ts'
 import type { Change, Patch, PagePreview } from '../../../packages/shared/src/artifacts.ts'
 import type { Role, Task } from '../../../packages/shared/src/model.ts'
@@ -75,7 +76,16 @@ export function preview(changes: Change[]): PagePreview | null {
           return null
         view.compact = true
       }
-    } else return null
+    } else if (
+      path === 'activity/page/click.mjs' &&
+      text ===
+        `export function stockClick(request) {
+  let pending
+  return () => pending ??= request().finally(() => { pending = undefined })
+}`
+    )
+      view.dedupe = true
+    else return null
   }
   return view
 }
@@ -88,7 +98,10 @@ export function draft(
   if (!viewer.active || viewer.projectId !== task.projectId) return null
   const revision = task.revisions.find((r) => r.id === revisionId)
   if (!revision) return null
+  const failedCheck =
+    task.workflow.chat && task.status === 'FAILED' && !reviewer && revisionId === current(task).id
   if (
+    !failedCheck &&
     revisionId === current(task).id &&
     !['READY', 'COMPLETED', 'PAUSED', 'WAITING_EVIDENCE', 'AWAITING_REVISION', 'DELIVERING'].includes(
       task.status,
@@ -101,9 +114,11 @@ export function draft(
     !attempt ||
     !result?.ok ||
     !result.patch ||
-    result.patch.exitCode !== 0 ||
-    !result.patch.changes.length ||
-    result.patch.incremental?.length === 0
+    (failedCheck
+      ? result.patch.exitCode === 0
+      : result.patch.exitCode !== 0 ||
+        !result.patch.changes.length ||
+        result.patch.incremental?.length === 0)
   )
     return null
   const scope = reviewer ? diagnosisScope(viewer) : scopeFor(viewer, attempt.packet.work)
@@ -134,13 +149,16 @@ export function canShare(task: Task, owner: Role) {
     !owner.active ||
     task.actorId !== owner.actorId ||
     task.projectId !== owner.projectId ||
-    !(kind === 'style' || kind === 'copy') ||
+    kind === 'mixed' ||
+    kind === 'production' ||
+    workFamily(kind) !== 'page' ||
     !rev.policyVersion.endsWith('.' + owner.version)
   )
     return false
-  return writable(
-    scopeFor(owner, { kind }),
-    kind === 'style' ? 'activity/page/style.css' : 'activity/page/index.html',
+  const scope = scopeFor(owner, { kind })
+  return (
+    filesFor(kind).every((path) => writable(scope, path)) &&
+    (task.workflow.chat?.parent?.changes ?? []).every((c) => writable(scope, c.path))
   )
 }
 export function publicPreview(task: Task, viewer: Role) {
