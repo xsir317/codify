@@ -85,7 +85,7 @@ export function createApi(
     )
       throw new ApiError(403, '不接受跨站请求')
   })
-  registerThreads(app, store, member, { online, resolveMain, syncMain })
+  registerThreads(app, store, member, { online, resolveMain, syncMain }, project.id)
   registerProjectSetup(app, store, member)
   registerTestData(app, store, member)
   registerAgentSettings(app, store, member)

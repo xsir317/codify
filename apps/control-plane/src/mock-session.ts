@@ -19,10 +19,12 @@ export async function startMockSession(
   tx: Transaction,
   threadId: string,
   bindingId: string,
-  lastMessageId: string,
+  lastMessageId?: string,
 ) {
   const id = randomUUID()
-  await tx.insert(native).values({ id, bindingId, threadId, turns: 1, lastMessageId })
+  await tx
+    .insert(native)
+    .values({ id, bindingId, threadId, turns: lastMessageId ? 1 : 0, lastMessageId })
   return id
 }
 
@@ -33,7 +35,7 @@ export async function resumeMockSession(tx: Transaction, ref: Binding, lastMessa
     .update(native)
     .set({ lastMessageId, turns: previous.turns + 1 })
     .where(match(ref))
-  return previous.lastMessageId
+  return previous.lastMessageId ?? undefined
 }
 
 export async function disposeMockSession(tx: Transaction, ref: Binding) {

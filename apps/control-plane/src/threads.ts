@@ -17,8 +17,11 @@ import {
   startThread,
   threadTurns,
 } from './thread-state.ts'
-import { interpret } from './chat-input.ts'
-import { recallReply } from './mock-session.ts'
+import { workAdapter } from './work-adapter.ts'
+import { registerAgentActions } from './agent-actions.ts'
+import { callAgent, describeAgent, selectAgent } from './agent-history.ts'
+import { readAgentSettings } from './agent-settings.ts'
+import { maxAgentFiles } from '../../../packages/shared/src/agent-files.ts'
 import { evaluateStep, validGate } from './workflow.ts'
 import { releasePending } from './release-store.ts'
 import { executionBlock } from './release-policy.ts'
@@ -37,7 +40,13 @@ export type RunnerAccess = {
   syncMain?: SyncMain
 }
 
-const input = z.strictObject({ clientMessageId: z.uuid(), text: z.string().trim().min(1).max(1000) })
+const input = z.strictObject({
+  clientMessageId: z.uuid(),
+  text: z.string().trim().min(1).max(1000),
+  fileIds: z.array(z.uuid()).max(maxAgentFiles).optional(),
+  modelId: z.string().min(1).max(100).optional(),
+  effortId: z.string().min(1).max(100).optional(),
+})
 const newInput = input.extend({ project: z.enum(projectModes), sourceId: z.uuid().optional() })
 const messageInput = input.extend({ version: z.string() })
 const threadId = (req: FastifyRequest) => z.object({ id: z.uuid() }).parse(req.params).id
@@ -81,6 +90,8 @@ export async function threadContext(
   const project = await store.getProject(row.projectId, tx)
   const owner = await store.getRole(row.projectId, row.actorId, tx)
   if (!project || !owner?.active) throw new ApiError(403, '访问权限已变化')
+  const settings = await readAgentSettings(tx, owner.projectId)
+  const sessionBusy = state.agent?.active ? '工作 AI 正在处理，请等待本轮结束或停止本轮。' : undefined
   const runs = tasks.map((task) => projectTask(task, owner))
   const { candidates, allCandidates } = candidatesFor(tasks, runs)
   settleBaseline(state, tasks, { candidates })
@@ -88,7 +99,9 @@ export async function threadContext(
   const pending = await releasePending(tx, id)
   const statuses = runs.map((r) => r.status)
   const executionBarrier =
-    executionBlock(state.status, statuses) ?? (pending ? '交付结果未知，请先核对回执。' : undefined)
+    sessionBusy ??
+    executionBlock(state.status, statuses) ??
+    (pending ? '交付结果未知，请先核对回执。' : undefined)
   const integrated = !!state.integratedCandidate && state.integratedCandidate === candidates.at(-1)?.id
   const installation = state.dependency
   const dependencyBlock =
@@ -131,6 +144,7 @@ export async function threadContext(
   }
   const answers = new Map(runs.map((run) => [run.id, runAnswer(run, allCandidates)]))
   const version = digest({
+    agentSettings: settings.version,
     id,
     state,
     policy: project.policyVersion,
@@ -138,9 +152,13 @@ export async function threadContext(
     owner: owner.version,
     runs: runs.map((r) => r.version),
   })
-  const closeReason = closeBarrier(statuses, pending)
+  const closeReason = sessionBusy ?? closeBarrier(statuses, pending)
   // A delivery may delay disposal, but cannot reactivate an expired session.
-  const working = statuses.some((status) => activeStatuses.includes(status))
+  const working = !!sessionBusy || statuses.some((status) => activeStatuses.includes(status))
+  const session = await store.sessions.view(tx, id, working)
+  const bound =
+    state.agent?.bound ??
+    (session ? { engine: 'mock-opencode', modelId: 'demo-vision', effortId: 'standard' } : undefined)
   const view: ThreadView = {
     ...summary(row),
     baseline: state.baseline?.sha ?? project.baseCommitSha,
@@ -154,7 +172,8 @@ export async function threadContext(
     tasks.some((t) => t.id === candidates.at(-1)?.runId && !environmentCurrent(t, project))
       ? { environmentCheck: setup.environmentVersion }
       : {}),
-    session: await store.sessions.view(tx, id, working),
+    session,
+    agent: selectAgent(settings, bound),
     version,
     turns: threadTurns(state, answers),
     runs,
@@ -163,11 +182,24 @@ export async function threadContext(
     closeReason: closeReason || undefined,
   }
   describeMain(state, view, owner, allCandidates)
+  await describeAgent(tx, owner, state, view, store.sessions.now())
   await describeTestData(tx, state, view, owner, allCandidates)
-  return { view, allCandidates, tasks, owner, project, state, writeBlock, executionBarrier, working }
+  return {
+    view,
+    allCandidates,
+    tasks,
+    owner,
+    project,
+    state,
+    writeBlock,
+    executionBarrier,
+    working,
+    settings,
+    bound,
+  }
 }
 
-async function send(
+export async function send(
   store: Store,
   tx: Transaction,
   runner: RunnerAccess,
@@ -183,10 +215,8 @@ async function send(
     throw new ApiError(409, '对话已变化，请刷新后核对')
   if (!owner.canCreate) throw new ApiError(403, '无权发起工作')
   if (view.session?.status === 'EXPIRED') throw new ApiError(409, '工作会话已过期，请新开关联对话。')
-  const plan = interpret(body.text)
-  const session = plan.intent
-    ? undefined
-    : await store.sessions.receive(tx, id, owner, body.clientMessageId, ctx.working, runner.online())
+  if (ctx.working) throw new ApiError(409, '请等待本轮结束或停止本轮。')
+  const plan = workAdapter(view.agent!.engine).plan(body.text)
   const sync = plan.main
     ? await planSync(tx, ctx, runner.syncMain, plan.main, body.clientMessageId)
     : undefined
@@ -202,6 +232,8 @@ async function send(
       writeBlock: ctx.executionBarrier,
     }))
   const pinned = state.baseline
+  if ((special || plan.intent) && body.fileIds?.length)
+    throw new ApiError(409, '此操作不接收附件，请先单独讨论材料。')
   const work =
     special ??
     workRequest(plan, {
@@ -231,7 +263,6 @@ async function send(
       ...(syncing ? { syncFrom: sync.syncFrom, unchanged: sync.unchanged } : {}),
       threadId: id,
       project: state.project,
-      agentSessionRef: session!.bindingId,
       ...(state.baseline && { registeredBase: state.baseline.registeredBase }),
       ...(work.parent && { parent: work.parent }),
     }
@@ -251,11 +282,32 @@ async function send(
           .map((r) => ({ ...r, id: randomUUID(), versions: [] }))
       await evaluateStep(tx, task, owner)
     }
+    if (task.status !== 'BLOCKED' && task.status !== 'ESCALATED') {
+      const mode =
+        syncing || task.status !== 'QUEUED' ? 'reserve' : work.kind === 'diagnose' ? 'read' : 'edit'
+      const options = selectAgent(ctx.settings, ctx.bound, body)
+      const { session, request } = await callAgent(
+        store,
+        tx,
+        owner,
+        id,
+        state,
+        body,
+        options,
+        runner.online(),
+        mode,
+      )
+      task.workflow.chat.agentSessionRef = session.bindingId
+      task.workflow.chat.agentRequest = request
+    } else if (body.fileIds?.length) throw new ApiError(409, '该请求未获准接收附件。')
     await store.insert(tx, task)
     appendTurn(state, body, { runId: task.id })
   } else {
-    const recalled = !special && session && recallReply(state, body.text, session.previousId)
-    appendTurn(state, body, recalled ? { reply: recalled } : work)
+    if (!special && !plan.intent && !plan.kind) {
+      const options = selectAgent(ctx.settings, ctx.bound, body)
+      await callAgent(store, tx, owner, id, state, body, options, runner.online(), 'discuss', work.reply)
+    } else if (body.fileIds?.length) throw new ApiError(409, '当前请求未接收材料，请先单独讨论附件。')
+    appendTurn(state, body, work)
   }
   await tx.update(threads).set({ data: state, updatedAt: new Date() }).where(eq(threads.id, id))
   return (await threadContext(store, tx, actor, id, false)).view
@@ -266,7 +318,9 @@ export function registerThreads(
   store: Store,
   member: (req: FastifyRequest) => Promise<Role>,
   runner: RunnerAccess,
+  projectId: string,
 ) {
+  registerAgentActions(app, store, projectId, member, runner, threadContext, send)
   app.get('/api/threads', async (req) => {
     const actor = await member(req)
     return store.db.transaction(

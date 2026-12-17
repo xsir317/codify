@@ -92,6 +92,13 @@
       "when": 1797436800012,
       "tag": "0012_agent_resources",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797436800013,
+      "tag": "0013_agent_requests",
+      "breakpoints": true
     }
   ]
 }

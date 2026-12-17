@@ -191,6 +191,7 @@ function chatBinding(task: Task) {
     threadId,
     chatProject: chat.project,
     ...(chat.agentSessionRef && { agentSessionRef: chat.agentSessionRef }),
+    ...(chat.agentRequest && { agentRequest: chat.agentRequest }),
     ...(chat.registeredBase && { registeredBase: chat.registeredBase }),
     ...(chat.syncFrom && { syncFrom: chat.syncFrom }),
     ...(parent ? { parentCandidate: { id: parent.id, digest: parent.digest } } : {}),

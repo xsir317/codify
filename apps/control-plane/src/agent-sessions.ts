@@ -4,7 +4,9 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import type { Role, Task } from '../../../packages/shared/src/model.ts'
 import { digest } from '../../../packages/shared/src/sign.ts'
 import { ApiError } from './api-error.ts'
-import { disposeMockSession, resumeMockSession, startMockSession } from './mock-session.ts'
+import { workAdapter } from './work-adapter.ts'
+import { agentOptions } from '../../../packages/shared/src/agent-catalog.ts'
+import { readAgentSettings } from './agent-settings.ts'
 import { releasePending } from './release-store.ts'
 import { agentSessions as sessions, mockAgentSessions as native, tasks, threads } from './schema.ts'
 import { expireAfter, sessionView } from './session-policy.ts'
@@ -70,27 +72,31 @@ export function agentSessionService(db: PostgresJsDatabase) {
     tx: Transaction,
     threadId: string,
     role: Role,
-    messageId: string,
+    messageId: string | undefined,
     busy: boolean,
     online: boolean,
+    engine = 'mock-opencode',
   ) {
+    if (busy) throw new ApiError(409, '请等待本轮结束或停止本轮。')
+    const adapter = workAdapter(engine)
     const [row] = await bindings(tx, [threadId]).for('update', { of: sessions })
     const readScope = scope(role)
     if (row) {
       if (snapshot(row, busy)?.status === 'EXPIRED' || row.binding.endedAt)
         throw new ApiError(409, '工作会话已过期，请新开关联对话。')
       const { binding } = row
+      if (binding.engine !== engine) throw new ApiError(409, '不能在原会话更换工作 AI。')
       if (binding.readScope === readScope) {
-        const previousId = await resumeMockSession(tx, binding, messageId)
-        await finish(tx, binding.bindingId)
+        const previousId = messageId ? await adapter.resume(tx, binding, messageId) : undefined
+        if (messageId) await finish(tx, binding.bindingId)
         return { bindingId: binding.bindingId, previousId }
       }
-      if (busy) throw new ApiError(409, '读取范围已变更，请等待本轮工作结束。')
       await retire(tx, binding, 'replaced', online)
     }
     const bindingId = randomUUID()
-    const nativeId = await startMockSession(tx, threadId, bindingId, messageId)
+    const nativeId = await adapter.prepare(tx, threadId, bindingId, messageId)
     await tx.insert(sessions).values({
+      engine,
       bindingId,
       threadId,
       nativeId,
@@ -109,6 +115,11 @@ export function agentSessionService(db: PostgresJsDatabase) {
   ) {
     const [row] = await bindings(tx, [chat.threadId]).for('update', { of: sessions })
     if (!busy) {
+      const [thread] = await tx
+        .select({ data: threads.data })
+        .from(threads)
+        .where(eq(threads.id, chat.threadId))
+      if (thread?.data.agent?.active) throw new ApiError(409, '这段对话仍有工作在执行。')
       // A scope/approval request already holds a run lock. Serialize on the
       // binding and read sibling states without reversing the thread lock order.
       const [other] = await tx
@@ -127,6 +138,11 @@ export function agentSessionService(db: PostgresJsDatabase) {
       if (other) throw new ApiError(409, '这段对话仍有工作在执行，请等待本轮结束。')
     }
     if (!row && !chat.agentSessionRef) return // historical, unbound workflow
+    if (chat.agentRequest) {
+      const settings = await readAgentSettings(tx, role.projectId)
+      const current = agentOptions(settings, chat.agentRequest)
+      if (current.warning) throw new ApiError(409, current.warning)
+    }
     if (!row || row.binding.endedAt || snapshot(row, busy)?.status === 'EXPIRED')
       throw new ApiError(409, '工作会话已过期，请新开关联对话。')
     if (
@@ -150,7 +166,7 @@ export function agentSessionService(db: PostgresJsDatabase) {
   ) {
     if (binding.cleanedAt) return
     const now = new Date(service.now())
-    const cleaned = online && (await disposeMockSession(tx, binding))
+    const cleaned = online && (await workAdapter(binding.engine).disposeSession(tx, binding))
     await tx
       .update(sessions)
       .set({

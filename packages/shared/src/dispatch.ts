@@ -5,11 +5,16 @@ import { isDeepStrictEqual } from 'node:util'
 import { digest, sign, validSignature, type Signed } from './sign.ts'
 import { writable, readable, type GitScope } from './scope.ts'
 
+export type AgentTarget = import('./agent-catalog.ts').BoundModel & {
+  requestId: string
+  settingsVersion: number
+}
 export interface Target {
   taskId: string
   threadId?: string
   chatProject?: ProjectMode
   agentSessionRef?: string
+  agentRequest?: AgentTarget
   registeredBase?: string
   syncFrom?: string
   parentCandidate?: { id: string; digest: string }
@@ -91,7 +96,7 @@ function permissions(target: Target, work: Work, scope: GitScope, at: number, al
   return {
     ...target,
     version: '1.0',
-    engine: 'mock-opencode',
+    engine: target.agentRequest?.engine ?? 'mock-opencode',
     scopeHash: digest({ work, git }),
     issuedAt: new Date(at).toISOString(),
     expiresAt: new Date(at + validityMs).toISOString(),

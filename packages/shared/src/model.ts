@@ -85,6 +85,7 @@ export interface Workflow {
     unchanged?: boolean
     threadId: string
     agentSessionRef?: string
+    agentRequest?: import('./dispatch.ts').AgentTarget
     registeredBase?: string
     project: ProjectMode
     parent?: { id: string; digest: string; changes: Change[] }

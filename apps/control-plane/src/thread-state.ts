@@ -2,8 +2,13 @@ import type { Hold } from '../../../packages/shared/src/review.ts'
 import type { TaskStatus } from '../../../packages/shared/src/model.ts'
 import type { ProjectMode, ThreadTurn, ThreadSummary } from '../../../packages/shared/src/threads.ts'
 import { ApiError } from './api-error.ts'
+import { digest } from '../../../packages/shared/src/sign.ts'
 
-type Message = Pick<ThreadTurn, 'clientMessageId' | 'text'>
+type Message = Pick<ThreadTurn, 'clientMessageId' | 'text'> & {
+  fileIds?: string[]
+  modelId?: string
+  effortId?: string
+}
 type Outcome = ({ runId: string; reply?: never } | { reply: string; runId?: never }) &
   Pick<ThreadTurn, 'intent'>
 export type Restriction = Pick<Hold, 'service' | 'action'>
@@ -13,6 +18,8 @@ export function carryRestrictions(input: Restriction[]) {
   return [...result.values()]
 }
 export interface ThreadState {
+  agent?: import('./agent-history.ts').AgentHistory
+  messageOptions?: Record<string, string>
   testQueries?: Record<string, import('./test-data.ts').TestQueryRef>
   integratedCandidate?: string
   dependency?: import('../../../packages/shared/src/dependencies.ts').DependencyInstallation
@@ -44,13 +51,26 @@ export interface ThreadState {
 export function startThread(project: ProjectMode, sourceId?: string): ThreadState {
   return { status: 'OPEN', project, sourceId, turns: [] }
 }
+function optionDigest({ modelId, effortId, fileIds }: Message) {
+  return modelId || effortId || fileIds?.length
+    ? digest([modelId ?? null, effortId ?? null, fileIds ?? []])
+    : undefined
+}
 export function replay(thread: ThreadState, message: Message) {
   const existing = thread.turns.find((t) => t.clientMessageId === message.clientMessageId)
-  if (existing && existing.text !== message.text) throw new ApiError(409, '同一条消息不能改写')
+  if (
+    existing &&
+    (existing.text !== message.text ||
+      thread.messageOptions?.[message.clientMessageId] !== optionDigest(message))
+  )
+    throw new ApiError(409, '同一条消息不能改写')
   return !!existing
 }
-export function appendTurn(thread: ThreadState, { clientMessageId, text }: Message, outcome: Outcome) {
-  if (replay(thread, { clientMessageId, text })) return
+export function appendTurn(thread: ThreadState, message: Message, outcome: Outcome) {
+  if (replay(thread, message)) return
+  const { clientMessageId, text } = message
+  const signature = optionDigest(message)
+  if (signature) (thread.messageOptions ??= {})[clientMessageId] = signature
   if (thread.status !== 'OPEN') throw new ApiError(409, '对话已关闭')
   thread.turns.push({ clientMessageId, text, at: new Date().toISOString(), ...outcome })
 }
