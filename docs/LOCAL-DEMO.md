@@ -1,6 +1,6 @@
 # 本机演示与验收记录
 
-2026-12-17 · 合成订单中心 · M1 至 M5
+2026-12-17 · 合成订单中心 · M1 至 M5 和 M6 本机样本
 
 工作台默认进入多轮对话。选择「演示与测试」仍可运行 M1 至 M3 的单次样本。两条路径共享原有项目授权和风险评审。提测、发布和回滚只改变本机模拟记录。
 
@@ -47,6 +47,41 @@
 
 **重启复验。** 在独立 Compose 实例新建对话，重建控制面与 Runner 后重新登录，核对模拟会话 ID 不变，追问能引用上一条委托。随后仅调整这条测试绑定的最近使用时间，模拟空闲 15 天。新开关联对话经配对的 WSS 连接核实主干并完成只读排查。定时扫描回收旧模拟会话后，原任务仍为 `OPEN`。此项验证使用持久化的本机模拟适配器，真实引擎需另验。
 
+## 同步主干与项目配置
+
+用米娅新开普通活动页对话，发送「只加上次更新时间」，完成后提测。打开「主干与环境」查看基线、项目配置和操作指引。发送「查看主干变化」只读比较，发送「同步主干」才更新当前任务。没有上游变化时不会生成新版本。
+
+**冲突如何处理**
+
+- 主干改标题，本任务在同一行加时间提示。模拟工作 Agent 能同时保留两处改动并重新检查。交付内容变化后必须重新提测。
+- 本任务改成原价的 75%，主干改成 85%。同步暂停，发起人可以保留本任务方案、采用主干方案或暂缓合并。追问和暂缓都不会放行。主干再次变化后需要重新核对。若采用主干后没有剩余改动，就没有需要交付的新版本。
+- 上述变更由[同步集成测试](../tests/integration/thread-sync.test.ts)在临时 Git 仓库中生成。默认演示主干不会自行产生冲突。当前用固定规则识别这些样本，不能据此判断真实工作 Agent 能否理解任意业务意图。
+
+**项目负责人可以试的三件事**
+
+1. 米娅发送「检查开发环境」。切到 Alice，在「项目设置」查看「环境与依赖建议」。同一环境的相同问题按任务计数。标记已处理不会修改配置或放行任务。
+2. 在独立演示实例中保存配置草稿。选择不可用镜像，验证失败时旧版继续生效。改回可用选项，验证后确认启用。以历史版本起草也须重新验证。回到已有草稿查看是否需要重检。这里仅校验样本配置，不会拉取自定义镜像。
+3. 在已提测的对话里用米娅发送「排查测试账号活动资格」。Alice 在项目设置中单独授予米娅查询权限后再问一次。默认样本会对照提测版本开放的 NZ、PT 与账号地区 JP。撤销权限后旧结果隐藏。仅查询合成样本，不连接业务数据库。
+
+**新增依赖**
+
+下面的演示会改变所选实例的合成主干。建议单独启动演示实例，在 [4381 工作台](http://127.0.0.1:4381/) 用米娅发送「导出多工作表 Excel」，确认发送协作请求。Alice 同意后，回原对话核对进度。负责人同意或登记外部处理结果都不会让工作 Agent 获得修改依赖的权限。
+
+```powershell
+$env:CODIFY_PORT = '4381'
+docker compose -p codify-preview up -d --build --wait
+docker compose -p codify-preview exec runner node apps/runner/src/demo-dependency.ts --dry-run
+```
+
+下面两条命令模拟项目维护人员落实变更。每执行一条，都回原对话发送「同步主干」。第一条演示安装失败，第二条改用样本中可用的锁定版本。最后再发送「导出多工作表 Excel」，确认依赖已经就绪。样本模拟安装验证，不下载软件包或生成报表。
+
+```powershell
+docker compose -p codify-preview exec runner node apps/runner/src/demo-dependency.ts --apply --unavailable
+docker compose -p codify-preview exec runner node apps/runner/src/demo-dependency.ts --apply
+```
+
+浏览器复验可将 `CODIFY_URL` 指向独立实例，依次运行 `node tests/browser/chat.cjs` 和 `node tests/browser/setup.cjs`。后者会启用和恢复样本配置，仅接受独立的本机演示端口。Docker 集成测试共用一个测试沙箱，按默认的 `--test-concurrency=1` 运行。并行运行多个测试文件可能互相干扰工作区清理。
+
 ## 从风险叫停到第 2 版 PR
 
 下面使用「演示与测试」的单轮样本，可在其历史列表返回原任务。也可以在「新对话」选择仅交 PR 的项目，直接输入表中样本名，随后从「我的任务」返回原对话。
@@ -79,7 +114,7 @@ Dave 可在「技术裁决 → 我已处理」按任务编号回看两次裁决�
 
 ## 复验入口
 
-2026-12-17 在合成样本上完成 TypeScript 检查、前端构建、81 项单元测试、93 项集成测试、1 项独立容器检查和 15 组评审回放。浏览器检查覆盖桌面和手机视口。会话期限、回执异常和回滚重评的界面使用注入样本，接收端的实际状态与恢复路径另由数据库集成测试核对。
+2026-12-17 在合成样本上完成 TypeScript 检查、前端构建、118 项本机测试、112 项集成测试、1 项独立容器检查和 15 组评审回放。浏览器检查覆盖桌面和手机视口。会话期限、回执异常和回滚重评的界面使用注入样本，接收端的实际状态与恢复路径另由数据库集成测试核对。
 
 安装与命令前提见[根目录说明](../README.md#本地开发)。以下命令分别覆盖不同范围，浏览器验证需先启动工作台。
 
@@ -89,7 +124,8 @@ Dave 可在「技术裁决 → 我已处理」按任务编号回看两次裁决�
 | `pnpm test:docker` | 独立工作容器的只读排障、无网络与历史对照 |
 | `pnpm test:integration` | 独立 Compose 项目中的数据库、通信、工作区、审批和交付。测试按顺序使用同一隔离工作容器 |
 | `pnpm replay` | 15 组标注样本，展示判断、依据、需补材料及统计分母 |
-| `node tests/browser/chat.cjs` | 1440 和 390 像素视口复验对话、关闭、版本、技术暂停、模拟环境、PR 与项目差异 |
+| `node tests/browser/chat.cjs` | 1440 和 390 像素视口复验对话、主干与环境、关闭、版本、技术暂停、模拟环境、PR 与项目差异 |
+| `node tests/browser/setup.cjs` | 独立演示实例验证配置修改、失败保护、历史恢复、环境重检与测试数据授权和撤销 |
 | `pnpm test:browser demo` | 双身份排障、观摩、范围确认、交接、阻止、补证、修订、批准和模拟 PR |
 | `pnpm test:browser recovery` | 用合成事件演示结果未知与确定缺失的两种按钮，实际恢复逻辑在集成测试验证 |
 | `pnpm test:browser assets`、`profile`、`stop`、`recheck` | 分别验证导入归属、画像校验、取消与跨会话更新。后面三项同样作为 `pnpm test:browser` 的参数使用 |
@@ -116,12 +152,15 @@ docker compose -p codify-demo down
 | CHAT-01 至 10 | [恢复与迁移](../tests/integration/thread.test.ts)、[表达与澄清](../tests/chat-input.test.ts)、[连续修改](../tests/integration/chat.test.ts)、[沙箱与 TDD 证据](../tests/integration/candidate-engine.test.ts)、[退回与关闭](../tests/integration/chat-holds.test.ts)、[交接关闭](../tests/integration/archived-handoffs.test.ts)、[工作台浏览器回归](../tests/browser/chat.cjs) |
 | FLOW-01 至 10 | [项目流程与版本](../tests/integration/release-flow.test.ts)、[失权与风险](../tests/integration/release-risks.test.ts)、[过期重评](../tests/integration/thread-recheck.test.ts)、[失败与回执恢复](../tests/integration/release-recovery.test.ts)、[工作台浏览器回归](../tests/browser/chat.cjs) |
 | SESSION-01 至 08 的本机部分 | [时间边界](../tests/agent-sessions.test.ts)、[会话隔离、权限与清理](../tests/integration/agent-sessions.test.ts)、[配对通信](../tests/integration/channel.test.ts)、[主干与分支保护](../tests/fresh-main.test.ts)、[新基线上的排查与交付](../tests/integration/fresh-main.test.ts)、[浏览器提示](../tests/browser/chat.cjs) |
+| SYNC-01 至 04 | [Git 三方合并](../tests/sync-main.test.ts)、[模拟冲突处理](../tests/merge-agent.test.ts)、[原对话、失效选择与交付限制](../tests/integration/thread-sync.test.ts) |
+| DEV-01 至 03 的本机部分 | [沙箱自测](../tests/development-terminal.test.ts)、[临时数据与撤权](../tests/test-data.test.ts)、[核对提测版本](../tests/integration/test-data.test.ts) |
+| CFG-01 至 08 的本机部分 | [模板与静态页](../tests/integration/template-page.test.ts)、[项目配置](../tests/integration/project-setup.test.ts)、[受保护文件](../tests/dependency-files.test.ts)、[依赖交接与安装结果](../tests/integration/dependency-flow.test.ts)、[配置和授权界面](../tests/browser/setup.cjs) |
 
 ## 验证边界
 
 - **实际运行**。PostgreSQL、Fastify、浏览器、WSS、签名、Git 历史和真实文件差异、隔离工作容器、样本检查、工作区回收与本地裸仓库的分支创建。单 Runner 只访问固定合成仓库。分支通过本机 Git 对象传输与原子引用创建完成。
-- **模拟部分**。OpenCode 使用预设场景，评审使用固定响应和可核对的计算，MCP 只返回样本汇总。静态预览支持登记的页面改动。提测、发布、回滚由本机数据库模拟，额外验收绑定实际提测版本。PR 由本机唯一记录模拟，外部工单仅登记编号和反馈。写入负荷与大差异末尾风险是离线回放场景。
-- **仍未验证**。真实模型理解、修复与判断能力，企业身份及上游认证，真实仓库、业务工具和托管平台，恶意代码隔离、真实流量下的稳定性，第二种引擎和团队使用价值。演示不会合并主干或调用真实灰度、发布和回滚服务。
+- **模拟部分**。OpenCode 使用预设场景，普通冲突处理使用登记的样本规则，开发镜像校验、安装依赖与测试账号数据均为模拟，评审使用固定响应和可核对的计算，MCP 只返回样本汇总。静态预览支持登记的页面改动。提测、发布、回滚由本机数据库模拟，额外验收绑定实际提测版本。PR 由本机唯一记录模拟，外部工单仅登记编号和反馈。写入负荷与大差异末尾风险是离线回放场景。
+- **仍未验证**。真实模型理解、修复与判断能力，企业身份及上游认证，真实仓库、业务工具和托管平台，恶意代码隔离、真实流量下的稳定性，第二种引擎和团队使用价值。工作 Agent 不会写入主干或调用真实灰度、发布和回滚服务。
 
 ## M6 试点记录模板
 
