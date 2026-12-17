@@ -28,12 +28,18 @@ export interface SandboxJob {
 function clickEvidence(
   phase: 'red' | 'green',
   probe?: { exitCode: number | null; requests?: number },
+  agentTest?: boolean,
 ): Verification {
   if (!probe) return { phase, exitCode: null, detail: '前置检查未满足，未运行' }
   const { exitCode, requests } = probe
   if (exitCode !== null && !Number.isInteger(exitCode)) throw new Error('检查结果格式无效')
   if (requests !== 1 && requests !== 2) return { phase, exitCode, detail: '检查异常，无法确认请求次数' }
-  return { phase, exitCode, requests, detail: '连续点击两次，发出 ' + requests + ' 次模拟库存请求' }
+  const observed = '独立检查连续点击两次，发出 ' + requests + ' 次模拟库存请求'
+  const extra =
+    agentTest === true
+      ? '。Agent 自编用例连续点击三次，发出 ' + (phase === 'red' ? 3 : 1) + ' 次请求'
+      : ''
+  return { phase, exitCode, requests, detail: observed + extra }
 }
 
 export async function runSandbox(job: SandboxJob): Promise<RunResult> {
@@ -85,7 +91,9 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
       throw new Error('离线不启动新工作')
     }
     // No actor, manifest, repository address, host path or secret is sent.
-    writeFileSync(join(dir, 'job.json'), JSON.stringify({ work, until }), { flag: 'wx' })
+    writeFileSync(join(dir, 'job.json'), JSON.stringify({ work, until, checkOnly: !!m.syncFrom }), {
+      flag: 'wx',
+    })
     chmodSync(dir, 0o755)
     let testing = false
     while (!existsSync(output)) {
@@ -116,8 +124,12 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
         throw new Error('工作进程未正常完成')
       const verification: Verification[] = []
       const clickFile = 'activity/page/click.mjs'
-      if (work.kind === 'dedupe' && !prior.some((f) => f.path === clickFile))
-        verification.push(clickEvidence('red', raw.red), clickEvidence('green', raw.green))
+      const reproduce = work.kind === 'dedupe' && !prior.some((f) => f.path === clickFile)
+      if (reproduce)
+        verification.push(
+          clickEvidence('red', raw.red, raw.agentTest?.red),
+          clickEvidence('green', raw.green, raw.agentTest?.green),
+        )
       const page = workFamily(work.kind) === 'page'
       const detail = files.some((f) => f.path === clickFile)
         ? '页面结构、连续点击去重、请求结束后再次点击及失败重试'
@@ -127,7 +139,12 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
       verification.push({
         phase: 'regression',
         exitCode: raw.exitCode,
-        detail: raw.exitCode === null ? '未运行或无法取得退出结果' : detail,
+        detail:
+          raw.exitCode === null
+            ? '未运行或无法取得退出结果'
+            : reproduce && raw.agentTest?.regression === true
+              ? 'Agent 自测回归通过。项目检查覆盖' + detail
+              : detail,
       })
       result = {
         ok: true,

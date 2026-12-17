@@ -114,8 +114,10 @@ export function checkJob(job: DeliveryJob) {
   const delta = checkedDelta(t, work, git, changes, job.parentChanges)
   if (
     !changes.length ||
-    !delta.length ||
-    (!job.parentChanges && changes.length !== filesFor(work.kind).length)
+    (!delta.length && !t.syncFrom) ||
+    (!job.parentChanges &&
+      changes.filter((c) => c.path !== 'activity/page/index.template.html').length !==
+        filesFor(work.kind).length)
   )
     throw new Error('交付文件数量不符')
 }

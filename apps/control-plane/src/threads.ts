@@ -25,8 +25,16 @@ import { executionBlock } from './release-policy.ts'
 import { candidatesFor, workRequest, runAnswer } from './thread-work.ts'
 import { createTask } from './tasks.ts'
 import { projectTask } from './views.ts'
+import { planSync, settleBaseline, describeMain, type SyncMain } from './thread-sync.ts'
+import { dependencyMessage } from './dependency-flow.ts'
+import { activeSetup } from '../../../packages/shared/src/project-setup.ts'
+import { environmentCurrent } from './setup-check.ts'
 
-type RunnerAccess = { online: () => boolean; resolveMain?: (projectId: string) => Promise<string> }
+export type RunnerAccess = {
+  online: () => boolean
+  resolveMain?: (projectId: string) => Promise<string>
+  syncMain?: SyncMain
+}
 
 const input = z.strictObject({ clientMessageId: z.uuid(), text: z.string().trim().min(1).max(1000) })
 const newInput = input.extend({ project: z.enum(projectModes), sourceId: z.uuid().optional() })
@@ -74,11 +82,31 @@ export async function threadContext(
   if (!project || !owner?.active) throw new ApiError(403, '访问权限已变化')
   const runs = tasks.map((task) => projectTask(task, owner))
   const candidates = candidatesFor(tasks, runs)
+  settleBaseline(state, tasks, { candidates })
+  const setup = activeSetup(project)
   const pending = await releasePending(tx, id)
   const statuses = runs.map((r) => r.status)
-  const writeBlock =
+  const executionBarrier =
     executionBlock(state.status, statuses) ?? (pending ? '交付结果未知，请先核对回执。' : undefined)
+  const integrated = !!state.integratedCandidate && state.integratedCandidate === candidates.at(-1)?.id
+  const installation = state.dependency
+  const dependencyBlock =
+    installation &&
+    (installation.status !== 'ready' ||
+      installation.sha !== state.baseline?.sha ||
+      installation.environmentVersion !== setup.environmentVersion)
+      ? '项目依赖尚未通过安装验证，请同步主干后重试。'
+      : undefined
+  const writeBlock =
+    executionBarrier ??
+    dependencyBlock ??
+    (integrated ? '主干已包含当前版本，无需重复交付。' : undefined)
   for (const [index, run] of runs.entries()) {
+    if (!environmentCurrent(tasks[index]!, project)) {
+      run.canDeliver = false
+      run.canDownload = false
+      delete run.deliveryPlan
+    }
     if (state.project !== 'pr' || writeBlock || run.id !== candidates.at(-1)?.runId) {
       run.canDeliver = false
       delete run.deliveryPlan
@@ -104,6 +132,7 @@ export async function threadContext(
     id,
     state,
     policy: project.policyVersion,
+    environmentVersion: setup.environmentVersion,
     owner: owner.version,
     runs: runs.map((r) => r.version),
   })
@@ -112,6 +141,17 @@ export async function threadContext(
   const working = statuses.some((status) => activeStatuses.includes(status))
   const view: ThreadView = {
     ...summary(row),
+    baseline: state.baseline?.sha ?? project.baseCommitSha,
+    ...(integrated ? { integrated: true } : {}),
+    setup: {
+      version: setup.version,
+      environmentVersion: setup.environmentVersion,
+      guide: setup.config.guide,
+    },
+    ...(candidates.at(-1)?.patch &&
+    tasks.some((t) => t.id === candidates.at(-1)?.runId && !environmentCurrent(t, project))
+      ? { environmentCheck: setup.environmentVersion }
+      : {}),
     session: await store.sessions.view(tx, id, working),
     version,
     turns: threadTurns(state, answers),
@@ -120,7 +160,8 @@ export async function threadContext(
     canClose: state.status === 'OPEN' && !closeReason,
     closeReason: closeReason || undefined,
   }
-  return { view, tasks, owner, project, state, writeBlock, working }
+  describeMain(state, view, owner)
+  return { view, tasks, owner, project, state, writeBlock, executionBarrier, working }
 }
 
 async function send(
@@ -143,14 +184,30 @@ async function send(
   const session = plan.intent
     ? undefined
     : await store.sessions.receive(tx, id, owner, body.clientMessageId, ctx.working, runner.online())
+  const sync = plan.main
+    ? await planSync(tx, ctx, runner.syncMain, plan.main, body.clientMessageId)
+    : undefined
+  const special =
+    sync ??
+    (await dependencyMessage(tx, {
+      id,
+      state,
+      owner,
+      tasks: ctx.tasks,
+      text: body.text,
+      writeBlock: ctx.executionBarrier,
+    }))
   const pinned = state.baseline
-  const work = workRequest(plan, {
-    ...ctx,
-    project: pinned ? { ...project, baseCommitSha: pinned.sha } : project,
-  })
+  const work =
+    special ??
+    workRequest(plan, {
+      ...ctx,
+      writeBlock: plan.intent ? ctx.writeBlock : ctx.executionBarrier,
+      project: pinned ? { ...project, baseCommitSha: pinned.sha } : project,
+    })
   if ('kind' in work) {
     const task = createTask(project, owner, { kind: work.kind, instruction: body.text })
-    if (state.freshMain && task.revisions[0]!.access?.work) {
+    if ((state.freshMain || state.baseline) && task.revisions[0]!.access?.work) {
       if (!state.baseline) {
         const sha = await runner.resolveMain?.(project.id).catch(() => undefined)
         if (!sha || !/^[a-f0-9]{40}$/.test(sha))
@@ -161,7 +218,13 @@ async function send(
         throw new ApiError(409, '项目登记的基线已变化，请重新核对。')
       task.revisions[0]!.baseCommitSha = state.baseline.sha
     }
+    const { version: setupVersion, environmentVersion } = activeSetup(project)
+    const syncing = sync && 'syncFrom' in sync
+    if (syncing && state.pendingBaseline) state.pendingBaseline.runId = task.id
     task.workflow.chat = {
+      setupVersion,
+      environmentVersion,
+      ...(syncing ? { syncFrom: sync.syncFrom, unchanged: sync.unchanged } : {}),
       threadId: id,
       project: state.project,
       agentSessionRef: session!.bindingId,
@@ -187,7 +250,7 @@ async function send(
     await store.insert(tx, task)
     appendTurn(state, body, { runId: task.id })
   } else {
-    const recalled = session && recallReply(state, body.text, session.previousId)
+    const recalled = !special && session && recallReply(state, body.text, session.previousId)
     appendTurn(state, body, recalled ? { reply: recalled } : work)
   }
   await tx.update(threads).set({ data: state, updatedAt: new Date() }).where(eq(threads.id, id))

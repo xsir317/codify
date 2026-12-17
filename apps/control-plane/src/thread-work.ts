@@ -21,13 +21,14 @@ export function candidatesFor(tasks: Task[], runs: TaskView[]) {
         result.exitCode !== 0 ||
         !result.changes.length ||
         !result.impact ||
-        result.incremental?.length === 0
+        (result.incremental?.length === 0 && !a.packet.manifest.syncFrom)
       )
         continue
       const patch =
         (run.revisionId === a.revisionId
           ? run.patch
           : run.history.find((h) => h.id === a.revisionId)?.patch) ?? null
+      if (a.packet.manifest.syncFrom && task.workflow.chat?.unchanged) list.pop()
       list.push({
         id: a.id,
         number: list.length + 1,
@@ -67,10 +68,10 @@ export function workRequest(
   if (!kind) return { reply: reply! }
   if (writeBlock && (kind !== 'diagnose' || closeBarrier(view.runs.map((r) => r.status))))
     return { reply: writeBlock + ' 仍可继续讨论。' }
-  const base = view.candidates.at(-1)
+  const base = view.integrated ? undefined : view.candidates.at(-1)
   if (kind === 'label' && !base?.preview?.timestampLabel)
     return { reply: '请先在页面加上库存取数时间，再修改它的标签。' }
-  if (!base || kind === 'production') return { kind }
+  if (!base || kind === 'production' || kind === 'dependency') return { kind }
   const run = view.runs.find((r) => r.id === base.runId)!
   if (!base.patch || run.baseCommitSha !== project.baseCommitSha)
     return { reply: '原版本的基线或授权已变化，请重新核对后再安排工作。' }

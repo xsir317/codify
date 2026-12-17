@@ -13,6 +13,14 @@ export function carryRestrictions(input: Restriction[]) {
   return [...result.values()]
 }
 export interface ThreadState {
+  integratedCandidate?: string
+  dependency?: import('../../../packages/shared/src/dependencies.ts').DependencyInstallation
+  mainUpdates?: Record<string, { paths: string[]; conflicts: string[]; installation?: string }>
+  pendingBaseline?: {
+    runId: string
+    previous?: ThreadState['baseline']
+    dependency?: ThreadState['dependency']
+  }
   freshMain?: true
   baseline?: { registeredBase: string; sha: string }
   restrictions?: Restriction[]

@@ -10,10 +10,15 @@ import { createFixture } from '../../packages/sample/src/fixture.ts'
 import { broker } from '../../apps/control-plane/src/broker.ts'
 import { runNext, type Runner } from '../../apps/runner/src/run.ts'
 import { resolveMain } from '../../apps/runner/src/sample-remote.ts'
+import { syncMain } from '../../apps/runner/src/sync-main.ts'
 import { setup } from './api.ts'
 
 export async function session(t: TestContext) {
-  const env = await setup(t, async (id) => resolveMain(runner, id))
+  const env = await setup(
+    t,
+    async (id) => resolveMain(runner, id),
+    async (request) => syncMain(runner, request),
+  )
   const { store, project, as } = env
   const root = mkdtempSync(join(tmpdir(), 'codify-session-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))

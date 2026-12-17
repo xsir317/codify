@@ -14,7 +14,7 @@ if (registered?.baseCommitSha !== project.baseCommitSha)
   throw new Error('演示基线发生变化，需先核对已有项目')
 const keys = credentials('/state', '/pair')
 const channel = await openChannel(keys, broker(store, project, keys.privateKey).handle, 3443)
-const app = createApi(store, project, channel.online, channel.resolveMain)
+const app = createApi(store, project, channel.online, channel.resolveMain, channel.syncMain)
 mountWeb(app)
 await app.listen({ host: '0.0.0.0', port: 3000 })
 let cleaning: Promise<void> | undefined

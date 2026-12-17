@@ -6,6 +6,7 @@ import {
   History,
   Terminal,
   GitCompareArrows,
+  GitBranch,
   ChevronDown,
   Clock3,
 } from 'lucide-react'
@@ -41,7 +42,13 @@ export function SessionNotice({ thread }: { thread: ThreadSummary }) {
   })
   return <small className="amber">工作会话预计 {expiry} 过期</small>
 }
-const examples = ['库存为什么慢，先查别改', '只加上次更新时间，别改频率', '修改按钮样式']
+const examples = [
+  '库存为什么慢，先查别改',
+  '只加上次更新时间，别改频率',
+  '修改按钮样式',
+  '检查开发环境',
+  '导出多工作表 Excel',
+]
 const running = (run: TaskView) =>
   ['CREATED', 'REVIEWING', 'QUEUED', 'DISPATCHED', 'RUNNING', 'CHECKING', 'DELIVERING'].includes(
     run.status,
@@ -177,6 +184,7 @@ export function Chat({ id, me, open }: ChatProps) {
   const [linking, link] = useState(false)
   const [selected, inspect] = useState<string>()
   const [expanded, expand] = useState(false)
+  const [showMain, setShowMain] = useState(false)
   const [prIntent, confirmPR] = useState<string>()
   const [error, fail] = useState('')
   const [offline, disconnect] = useState('')
@@ -187,7 +195,7 @@ export function Chat({ id, me, open }: ChatProps) {
   const active = thread?.runs.find(running)
   const closed = thread?.status === 'CLOSED'
   const expired = !closed && thread?.session?.status === 'EXPIRED'
-  const candidate = thread?.candidates.at(-1)
+  const candidate = thread?.integrated ? undefined : thread?.candidates.at(-1)
   const version = thread?.candidates.find((c) => c.id === selected)
   const draft = thread?.runs.find((r) => r.id === candidate?.runId)
   const waiting = thread?.runs.findLast(needsResponse)
@@ -265,8 +273,8 @@ export function Chat({ id, me, open }: ChatProps) {
       clearTimeout(timer)
     }
   }, [id, busy])
-  async function send() {
-    const value = text.trim()
+  async function send(action?: string) {
+    const value = action ?? text.trim()
     if (locked || !value || active || closed || expired) return
     const previous = pending.current
     const clientMessageId =
@@ -286,7 +294,7 @@ export function Chat({ id, me, open }: ChatProps) {
             sourceId: snapshot?.id,
           })
       pending.current = null
-      write('')
+      if (!action) write('')
       if (thread) {
         setThread(result)
         expand(false)
@@ -378,7 +386,53 @@ export function Chat({ id, me, open }: ChatProps) {
                 </span>
               </h1>
             </div>
-            {!expired && closeButton}
+            {!expired && !closed && (
+              <div className="work-controls">
+                <button
+                  type="button"
+                  className="quiet main-action"
+                  onClick={() => setShowMain(true)}
+                  aria-label="主干与环境"
+                  title="主干与环境"
+                  disabled={locked}
+                >
+                  <GitBranch size={16} /> <span>主干与环境</span>
+                </button>
+                {closeButton}
+              </div>
+            )}
+            {showMain && !closed && !expired && (
+              <Modal title="主干与环境" close={() => setShowMain(false)}>
+                <div className="main-info">
+                  <small>
+                    当前基线 <code>{thread.baseline?.slice(0, 8)}</code> · 项目配置 v
+                    {thread.setup?.version} · 开发环境 v{thread.setup?.environmentVersion}
+                  </small>
+                  <h3>项目操作指引</h3>
+                  <p>{thread.setup?.guide}</p>
+                  <h3>同步到当前任务</h3>
+                  <p>
+                    同步会保留你的改动，并按项目配置验证依赖。发现冲突时保留原版本。交付内容发生变化后需要重新提测。
+                  </p>
+                  <small>{thread.closeReason || '本机 Git 仓库 · 依赖安装使用模拟环境'}</small>
+                  <div className="actions">
+                    {['查看主干变化', '同步主干'].map((label, i) => (
+                      <button
+                        key={label}
+                        className={i ? 'primary' : 'secondary'}
+                        disabled={locked || !!active || (!!i && !!(waiting || thread.closeReason))}
+                        onClick={() => {
+                          setShowMain(false)
+                          void send(label)
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </Modal>
+            )}
             {confirm && !closed && (
               <Modal title="关闭任务" close={() => ask(undefined)}>
                 <p>

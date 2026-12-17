@@ -59,6 +59,32 @@ async function run(browser, width) {
   assert.equal(await input.inputValue(), first + '\n')
   await input.fill('')
   await shot('new')
+  if (scenario('sync')) {
+    await button('检查开发环境').click({ timeout: 2000 })
+    await button('发送').click()
+    await page.locator('.answer').filter({ hasText: '上报建议' }).waitFor()
+    await input.fill('我的草稿')
+    await button('主干与环境').click()
+    await button('查看主干变化').click()
+    await page
+      .locator('.answer')
+      .filter({ hasText: /主干有更新|当前已是最新主干/ })
+      .waitFor()
+    assert.equal(await input.inputValue(), '我的草稿')
+    await button('主干与环境').click()
+    await shot('main-menu')
+    await button('同步主干').click()
+    await page.locator('.question').getByText('同步主干', { exact: true }).waitFor()
+    await page
+      .locator('.answer')
+      .filter({ hasText: /已同步最新主干|无需重复同步/ })
+      .waitFor()
+    assert.equal(await input.inputValue(), '我的草稿')
+    await input.fill('')
+    await shot('main-result')
+    await close()
+    await page.goto('/#new')
+  }
   if (scenario('closed') || scenario('readonly') || scenario('redirect')) {
     await send(first)
     await page.waitForURL('**/#thread/*')

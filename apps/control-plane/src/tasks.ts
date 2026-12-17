@@ -76,6 +76,13 @@ export function authorize(role: Role, request: CreateRequest): Access {
   const denied: Access = { decision: 'DENY', work: null, reason: '当前授权不允许修改目标目录' }
   if (kind === 'production') return { ...denied, reason: '项目禁止工作 Agent 直接写入生产服务' }
   if (!role.canCreate) return denied
+  if (kind === 'dependency')
+    return {
+      decision: 'ESCALATE_COLLAB',
+      work: null,
+      reason:
+        '当前样本仅支持 CSV。导出多工作表 Excel 需要项目技术负责人确认依赖方案，交接草稿尚未发送。',
+    }
   const work = { kind: kind === 'mixed' ? ('style' as const) : kind }
   if (!supports(work, scopeFor(role, work))) {
     if (kind === 'price')
@@ -158,7 +165,10 @@ export function createTask(project: Project, role: Role, request: CreateRequest)
   note(task, '已提交任务', 'human')
   transition(task, 'REVIEWING', '正在核对项目权限与可读范围')
   if (access.decision === 'PARTIAL_ALLOW' || access.decision === 'ESCALATE_COLLAB') {
-    task.workflow.handoff = createDraft()
+    task.workflow.handoff = createDraft(
+      undefined,
+      request.kind === 'dependency' ? 'dependency' : undefined,
+    )
   }
   if (access.decision === 'ALLOW') {
     if (access.work?.kind === 'diagnose') transition(task, 'QUEUED', '已核对只读排障范围')
@@ -182,6 +192,7 @@ function chatBinding(task: Task) {
     chatProject: chat.project,
     ...(chat.agentSessionRef && { agentSessionRef: chat.agentSessionRef }),
     ...(chat.registeredBase && { registeredBase: chat.registeredBase }),
+    ...(chat.syncFrom && { syncFrom: chat.syncFrom }),
     ...(parent ? { parentCandidate: { id: parent.id, digest: parent.digest } } : {}),
   }
 }
@@ -325,7 +336,7 @@ export function report(task: Task, id: string, result: RunResult) {
       transition(task, 'FAILED', '隔离检查未通过，不交付改动', 'runner')
       return
     }
-    if (patch.incremental?.length === 0) {
+    if (patch.incremental?.length === 0 && !manifest.syncFrom) {
       transition(task, 'COMPLETED', '与父候选相比无实际变化，保留原版本', 'runner')
       return
     }

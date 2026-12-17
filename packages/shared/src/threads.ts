@@ -37,6 +37,10 @@ export interface CandidateView {
   at: string
 }
 export interface ThreadView extends ThreadSummary {
+  baseline?: string
+  integrated?: boolean
+  setup?: { version: number; environmentVersion: number; guide: string }
+  environmentCheck?: number
   version: string
   turns: ThreadTurn[]
   runs: TaskView[]

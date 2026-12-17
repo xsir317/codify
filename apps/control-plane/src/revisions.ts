@@ -55,6 +55,8 @@ export async function respond(tx: Transaction, task: Task, p: Project, owner: Ro
         throw new Error('请核对修订范围和父候选')
       task.workflow.chat.parent = { id: prior.id, digest: digest(patch.changes), changes: patch.changes }
     }
+    // A human revision is an edit, even when the previous round only checked a rebase.
+    if (task.workflow.chat) delete task.workflow.chat.syncFrom
     task.revisions.push({
       id: randomUUID(),
       parentId: rev.id,

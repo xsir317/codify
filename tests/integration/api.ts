@@ -5,10 +5,14 @@ import { demoProject } from '../../apps/control-plane/src/roles.ts'
 import { connect } from '../../apps/control-plane/src/store.ts'
 import { sampleHead } from '../../packages/shared/src/assets.ts'
 
-export async function setup(t: TestContext, resolveMain?: (projectId: string) => Promise<string>) {
+export async function setup(
+  t: TestContext,
+  resolveMain?: (projectId: string) => Promise<string>,
+  syncMain?: Parameters<typeof createApi>[4],
+) {
   const store = connect(process.env.DATABASE_URL!)
   const project = { ...demoProject(sampleHead), id: randomUUID() }
-  const app = createApi(store, project, () => true, resolveMain)
+  const app = createApi(store, project, () => true, resolveMain, syncMain)
   t.after(async () => {
     await app.close()
     await store.close()

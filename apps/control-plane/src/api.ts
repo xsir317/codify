@@ -28,11 +28,15 @@ import { mockGrants } from './release-policy.ts'
 import { registerReleases } from './releases.ts'
 import { canStop } from './thread-state.ts'
 import { registerRecheck } from './thread-recheck.ts'
-import { registerThreads, threadContext } from './threads.ts'
+import { registerThreads, threadContext, type RunnerAccess } from './threads.ts'
+import { registerSuggestions } from './dependency-flow.ts'
+import { registerProjectSetup } from './project-setup.ts'
+import { activeSetup } from '../../../packages/shared/src/project-setup.ts'
+import { environmentCurrent } from './setup-check.ts'
 
 const taskInput = z.strictObject({
   projectId: z.string(),
-  kind: z.enum([...workKinds, 'mixed', 'production']),
+  kind: z.enum([...workKinds, 'mixed', 'production', 'dependency']),
   instruction: z.string().trim().min(1).max(1000),
 })
 
@@ -41,6 +45,7 @@ export function createApi(
   project: Project,
   online: () => boolean,
   resolveMain?: (projectId: string) => Promise<string>,
+  syncMain?: RunnerAccess['syncMain'],
 ) {
   const app = Fastify({ bodyLimit: 32768, logger: false })
   // Deliberately local demo identities. Neither task bodies nor URL parameters
@@ -75,7 +80,9 @@ export function createApi(
     )
       throw new ApiError(403, '不接受跨站请求')
   })
-  registerThreads(app, store, member, { online, resolveMain })
+  registerThreads(app, store, member, { online, resolveMain, syncMain })
+  registerProjectSetup(app, store, member)
+  registerSuggestions(app, store, member)
   registerRecheck(app, store, member)
   registerReleases(app, store, member)
   app.get('/health', async () => ({ ok: true, runner: online() }))
@@ -100,7 +107,11 @@ export function createApi(
   app.get('/api/me', async (req) => {
     const role = await member(req)
     const { actorId, name, title } = role
+    const { version, environmentVersion, config } = activeSetup(
+      (await store.getProject(project.id)) ?? project,
+    )
     return {
+      setup: { version, environmentVersion, guide: config.guide },
       actorId,
       name,
       title,
@@ -146,7 +157,7 @@ export function createApi(
     const projected = projectTask(task, role)
     if (projected.canDownload || projected.canDeliver) {
       const valid = await store.db.transaction((tx) => validGate(store, tx, task, role, 'CHANGE'))
-      if (!valid) {
+      if (!valid || !environmentCurrent(task, (await store.getProject(role.projectId)) ?? project)) {
         projected.canDownload = false
         projected.recheckDelivery = projected.canDeliver
         projected.canDeliver = false
@@ -239,6 +250,7 @@ export function createApi(
       const patch = draft(task, owner)
       if (
         !patch ||
+        !environmentCurrent(task, p) ||
         !['READY', 'COMPLETED'].includes(task.status) ||
         !(await validGate(store, tx, task, owner, 'CHANGE'))
       )

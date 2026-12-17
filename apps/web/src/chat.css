@@ -49,6 +49,34 @@ main.workbench {
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
 }
+.chat-header .work-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.main-info p {
+  color: var(--sub);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  margin: 6px 0 12px;
+}
+.main-info h3,
+.main-info .actions {
+  margin-top: 18px;
+}
+@media (max-width: 590px) {
+  .main-action span {
+    display: none;
+  }
+  .chat-header .work-controls {
+    gap: 0;
+  }
+  .chat-header .work-controls button {
+    padding: 7px;
+  }
+}
 .chat-header h1 {
   font-size: 20px;
   letter-spacing: 0;

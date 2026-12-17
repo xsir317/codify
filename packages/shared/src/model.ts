@@ -6,6 +6,7 @@ import type { Dispatch, Work } from './dispatch.ts'
 import type { RepoGrant } from './scope.ts'
 
 export interface Project {
+  setup?: import('./project-setup.ts').ProjectSetupState
   id: string
   name: string
   baseCommitSha: string
@@ -49,7 +50,10 @@ export type TaskStatus =
   | 'FAILED'
   | 'BLOCKED'
   | 'CANCELLED'
-export type CreateRequest = { kind: Work['kind'] | 'production' | 'mixed'; instruction: string }
+export type CreateRequest = {
+  kind: Work['kind'] | 'production' | 'mixed' | 'dependency'
+  instruction: string
+}
 export type Access = {
   decision: 'ALLOW' | 'PARTIAL_ALLOW' | 'ESCALATE_COLLAB' | 'DENY'
   work: Work | null
@@ -57,6 +61,8 @@ export type Access = {
 }
 export type ScopeChoice = 'INDEPENDENT' | 'RESOLVED'
 export interface Handoff {
+  topic?: 'dependency'
+  approval?: string
   id: string
   version: number
   recipient: 'alice'
@@ -68,8 +74,13 @@ export interface Handoff {
   reference?: string
 }
 export interface Workflow {
+  setupCheck?: { environmentVersion: number; candidateId: string; digest: string; at: string }
   archived?: boolean
   chat?: {
+    setupVersion?: number
+    environmentVersion?: number
+    syncFrom?: string
+    unchanged?: boolean
     threadId: string
     agentSessionRef?: string
     registeredBase?: string
