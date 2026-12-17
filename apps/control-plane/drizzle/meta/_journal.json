@@ -64,6 +64,13 @@
       "when": 1797436800008,
       "tag": "0008_threads",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797436800009,
+      "tag": "0009_releases",
+      "breakpoints": true
     }
   ]
 }
