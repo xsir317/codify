@@ -1,3 +1,5 @@
+import { agentFileAccept, agentFileMime, maxAgentFileBytes, maxAgentFiles } from './agent-files.ts'
+
 const features = [
   'images',
   'files',
@@ -16,6 +18,7 @@ type Option = { id: string; label: string }
 export type AgentModel = Option & {
   efforts: Option[]
   defaultEffortId?: string
+  inputLimits?: { maxFiles: number; maxFileBytes: number; formats: string[] }
   capabilities: AgentCapabilities
 }
 export interface AgentProbe {
@@ -97,6 +100,16 @@ export function agentRegistry(adapters: { probe(): ProbeInput }[]) {
   }
 }
 
+function mockInputLimits(images: boolean) {
+  return {
+    maxFiles: maxAgentFiles,
+    maxFileBytes: maxAgentFileBytes,
+    formats: agentFileAccept
+      .split(',')
+      .filter((ext) => images || !agentFileMime('file' + ext)?.startsWith('image/')),
+  }
+}
+
 const full = capabilities(Object.fromEntries(features.map((key) => [key, true])))
 const mocks = agentRegistry([
   {
@@ -117,9 +130,16 @@ const mocks = agentRegistry([
             { id: 'deep', label: '深入' },
           ],
           defaultEffortId: 'standard',
+          inputLimits: mockInputLimits(true),
           capabilities: full,
         },
-        { id: 'demo-text', label: '文本模型', efforts: [], capabilities: { ...full, images: false } },
+        {
+          id: 'demo-text',
+          label: '文本模型',
+          efforts: [],
+          inputLimits: mockInputLimits(false),
+          capabilities: { ...full, images: false },
+        },
       ],
     }),
   },

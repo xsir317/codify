@@ -6,6 +6,17 @@ import {
   initialAgentSettings as initial,
   probeAgent,
 } from '../packages/shared/src/agent-catalog.ts'
+import { agentFileAccept, maxAgentFileBytes, maxAgentFiles } from '../packages/shared/src/agent-files.ts'
+
+test('ADP-01 探测逐模型报告可接收的格式、数量和大小，符合受控附件限制', () => {
+  const [vision, text] = probeAgent('mock-opencode').models
+  const limits = { maxFiles: maxAgentFiles, maxFileBytes: maxAgentFileBytes }
+  assert.deepEqual(vision!.inputLimits, { ...limits, formats: agentFileAccept.split(',') })
+  assert.deepEqual(text!.inputLimits, { ...limits, formats: ['.txt', '.md', '.csv', '.json'] })
+  assert.equal(probeAgent('mock-text').models[0]!.inputLimits, undefined)
+  vision!.inputLimits!.formats.length = 0
+  assert.deepEqual(agentOptions(initial).models[0]!.inputLimits?.formats, agentFileAccept.split(','))
+})
 
 test('ADP-01 注册入口按实际探测报告能力，不启用未知契约、不猜测未声明的能力', () => {
   const probe = probeAgent('mock-opencode')
