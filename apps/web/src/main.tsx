@@ -255,8 +255,13 @@ function Workspace({
     if (detail) {
       source = new EventSource('/api/tasks/' + encodeURIComponent(detail) + '/events')
       source.addEventListener('task', (event) => {
-        const item: TaskView = JSON.parse(event.data)
+        const item: TaskView & { threadId?: string } = JSON.parse(event.data)
         if (signal.aborted) return
+        if (item.threadId) {
+          source?.close()
+          location.replace('#thread/' + item.threadId)
+          return
+        }
         setTask(item)
         setTasks((rows) =>
           rows.map((row) =>

@@ -4,7 +4,7 @@ const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
 const { tmpdir } = require('node:os')
 
-const baseURL = process.env.CODIFY_URL || 'http://127.0.0.1:14317'
+const baseURL = process.env.CODIFY_URL || 'http://127.0.0.1:4317'
 const output = process.env.CODIFY_SCREENSHOTS || join(tmpdir(), 'codify-browser')
 mkdirSync(output, { recursive: true })
 const modes = process.argv.slice(2)
@@ -57,7 +57,7 @@ async function run(browser, width) {
   assert.equal(await input.inputValue(), first + '\n')
   await input.fill('')
   await shot('new')
-  if (scenario('closed') || scenario('readonly')) {
+  if (scenario('closed') || scenario('readonly') || scenario('redirect')) {
     await send(first)
     await page.waitForURL('**/#thread/*')
     const url = page.url()
@@ -80,6 +80,16 @@ async function run(browser, width) {
     assert.equal(await page.locator('.answer').count(), 2)
     assert.equal(await page.locator('.diff,.delivery').count(), 0)
     await shot('readonly')
+    if (scenario('redirect')) {
+      const { runs } = await (await page.request.get('/api/threads/' + url.split('/').at(-1))).json()
+      await page.goto('/#task/' + runs[0].id)
+      await page.waitForURL(url, { timeout: 5000 })
+      await page
+        .locator('.answer')
+        .filter({ hasText: /运行时/ })
+        .waitFor()
+      assert.deepEqual(await page.locator('.question p').allTextContents(), [first, follow])
+    }
     if (scenario('closed')) {
       const id = url.split('/').at(-1)
       await navigate('我的任务')
@@ -179,6 +189,22 @@ async function run(browser, width) {
     await shot('pause')
     await close()
     assert.equal(await button('停止本轮').count(), 0)
+  }
+  if (scenario('cancel')) {
+    await start('pr', '全球每秒回源')
+    await page.getByText('执行已暂停', { exact: true }).waitFor()
+    const path = '/api/threads/' + page.url().split('/').at(-1)
+    const { runs } = await (await page.request.get(path)).json()
+    const run = runs[0]
+    const request = page.waitForRequest('**/api/tasks/' + run.id + '/cancel')
+    await button('放弃本轮').click()
+    assert.deepEqual((await request).postDataJSON(), {
+      version: run.version,
+      revisionId: run.revisionId,
+    })
+    await page.locator('.run').getByText('已取消', { exact: true }).waitFor()
+    await send('改成 15 秒会怎样？')
+    await close()
   }
   const results = async (expand = true) => {
     const toggle = page.locator('.result-toggle')
@@ -357,6 +383,48 @@ async function run(browser, width) {
     ])
     await page.unroute('**' + api)
     await close()
+  }
+  if (scenario('risk')) {
+    await start('activity', '开放全球活动')
+    await page.getByText('交付已暂停', { exact: true }).waitFor()
+    await version(1).waitFor()
+    assert.equal(await button('提交测试').count(), 0)
+    const url = '/api/threads/' + page.url().split('/').at(-1)
+    const thread = await (await page.request.get(url)).json()
+    const run = thread.runs[0]
+    const dave = await browser.newPage({ baseURL, viewport: { width, height: 844 }, locale: 'zh-CN' })
+    try {
+      assert.ok((await dave.request.post('/api/session', { data: { actorId: 'dave' } })).ok())
+      await dave.goto('/#alerts')
+      const decide = async (reason, action, yes) => {
+        const control = (name) => dave.getByRole('button', { name, exact: true })
+        await control('刷新').click()
+        await control('查看预警 ' + run.id.slice(0, 8)).click()
+        await dave.getByLabel('裁决理由或修订建议').fill(reason)
+        await control(action).click()
+        await control(yes).click()
+        await dave.getByRole('status').first().waitFor()
+      }
+      await decide('建议缓存 60 秒后再复核。', '退回修改', '确认退回')
+      await page.getByLabel('修订方案').waitFor()
+      await send('改成 15 秒会怎样？')
+      assert.equal(await version(2).count(), 0)
+      assert.equal(await page.getByLabel('我的修订说明').inputValue(), '')
+      await page.getByLabel('修订方案').selectOption('cache')
+      await page.getByLabel('我的修订说明').fill('库存结果在页面内缓存 60 秒，重新检查。')
+      await button('提交修订').click()
+      await version(2).waitFor()
+      await page.getByText('交付已暂停', { exact: true }).waitFor()
+      assert.equal(await button('提交测试').count(), 0)
+      await decide('新版风险已核对，可以按授权继续。', '批准本次', '确认批准')
+      await button('提交测试').waitFor()
+      assert.equal(await page.locator('.release-entry').count(), 0)
+      await deploy(2)
+      await publish(2)
+      await close()
+    } finally {
+      await dave.close()
+    }
   }
   if (scenario('brand')) {
     await start('brand', timestamp)

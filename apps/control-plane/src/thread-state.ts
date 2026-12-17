@@ -49,3 +49,17 @@ export function closeBarrier(statuses: TaskStatus[], pending = false) {
     return '仍有工作在执行，请先停止本轮或等待完成。'
   return ''
 }
+type StopTarget = { revisionId: string; version: number }
+export function canStop(status: TaskStatus, current: StopTarget, seen: Partial<StopTarget>) {
+  if (seen.revisionId && seen.revisionId !== current.revisionId) return false
+  if (['QUEUED', 'DISPATCHED', 'RUNNING'].includes(status)) return true
+  // Discarding a pending proposal or stopping delivery must never be inferred
+  // from a delayed request to stop a previous execution.
+  return (
+    ['PAUSED', 'AWAITING_SCOPE', 'AWAITING_REVISION', 'WAITING_EVIDENCE', 'DELIVERING'].includes(
+      status,
+    ) &&
+    current.revisionId === seen.revisionId &&
+    current.version === seen.version
+  )
+}

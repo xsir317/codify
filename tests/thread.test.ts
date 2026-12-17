@@ -1,7 +1,8 @@
-import { carryRestrictions } from '../apps/control-plane/src/thread-state.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  carryRestrictions,
+  canStop,
   closeBarrier,
   startThread,
   appendTurn,
@@ -36,4 +37,13 @@ test('M4-06 关联继续只延续受限服务和动作，重复关联不复制�
     versions: [{ decision: 'APPROVE' }],
   }
   assert.deepEqual(carryRestrictions([input, input]), [{ action: 'EXECUTE', service: 'inventory' }])
+})
+test('M4-07 停止本轮不能取消就绪版本，放弃等待要绑定修订和当时的进度', () => {
+  const current = { revisionId: 'C', version: 3 }
+  assert.ok(canStop('RUNNING', current, {}))
+  assert.ok(canStop('PAUSED', current, current))
+  assert.ok(!canStop('PAUSED', current, {}))
+  assert.ok(!canStop('AWAITING_REVISION', current, { ...current, version: 2 }))
+  assert.ok(!canStop('QUEUED', current, { ...current, revisionId: 'B' }))
+  assert.ok(!canStop('READY', current, current))
 })

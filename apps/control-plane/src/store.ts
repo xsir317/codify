@@ -135,7 +135,13 @@ export function connect(url: string) {
     await append(tx, task, revCount, seq)
     return result
   }
-  function list(projectId: string, statuses?: TaskStatus[], limit = 50, actorId?: string) {
+  function list(
+    projectId: string,
+    statuses?: TaskStatus[],
+    limit = 50,
+    actorId?: string,
+    standalone = false,
+  ) {
     return db
       .select()
       .from(tasks)
@@ -143,6 +149,7 @@ export function connect(url: string) {
         and(
           eq(tasks.projectId, projectId),
           statuses ? sql`${tasks.workflow}->>'archived' IS DISTINCT FROM 'true'` : undefined,
+          standalone ? sql`${tasks.workflow}->'chat' IS NULL` : undefined,
           statuses ? inArray(tasks.status, statuses) : undefined,
           actorId ? eq(tasks.actorId, actorId) : undefined,
         ),

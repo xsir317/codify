@@ -184,7 +184,10 @@ export function Chat({ id, me, open }: ChatProps) {
     fail('')
     try {
       if (stop) {
-        await request('tasks/' + stop.id + '/cancel', {})
+        await request('tasks/' + stop.id + '/cancel', {
+          revisionId: stop.revisionId,
+          version: stop.version,
+        })
       } else if (confirm) {
         setThread(await request<ThreadView>(path + '/close', { version: confirm }))
         write('')

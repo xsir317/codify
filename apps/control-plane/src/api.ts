@@ -26,6 +26,7 @@ import { demoRoles, diagnosisScope, allowedWork } from './roles.ts'
 import { ApiError } from './api-error.ts'
 import { mockGrants } from './release-policy.ts'
 import { registerReleases } from './releases.ts'
+import { canStop } from './thread-state.ts'
 import { registerRecheck } from './thread-recheck.ts'
 import { registerThreads, threadContext } from './threads.ts'
 
@@ -125,6 +126,18 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     const task = await store.get(id)
     if (!task || task.projectId !== role.projectId || task.actorId !== role.actorId)
       throw new ApiError(404, '任务不可见')
+    if (task.workflow.chat || task.workflow.archived) {
+      const threadId = task.workflow.chat?.threadId ?? task.id
+      return store.db.transaction(
+        async (tx) => {
+          const ctx = await threadContext(store, tx, role, threadId, false)
+          const run = ctx.view.runs.find((r) => r.id === task.id)
+          if (!run) throw new ApiError(404, '任务不可见')
+          return { ...run, threadId }
+        },
+        { isolationLevel: 'repeatable read' },
+      )
+    }
     const projected = projectTask(task, role)
     if (projected.canDownload || projected.canDeliver) {
       const valid = await store.db.transaction((tx) => validGate(store, tx, task, role, 'CHANGE'))
@@ -138,7 +151,7 @@ export function createApi(store: Store, project: Project, online: () => boolean)
   }
   app.get('/api/tasks', async (req) => {
     const role = await member(req)
-    const rows = await store.list(project.id, undefined, 30, role.actorId)
+    const rows = await store.list(project.id, undefined, 30, role.actorId, true)
     const entries = await Promise.all(rows.map((r) => store.get(r.id)))
     return entries.flatMap((t) => (t ? [taskSummary(t)] : []))
   })
@@ -343,6 +356,13 @@ export function createApi(store: Store, project: Project, online: () => boolean)
       if (task.actorId !== actor.actorId || task.projectId !== actor.projectId)
         throw new ApiError(403, '只能取消自己发起的任务')
       if (terminal(task.status)) throw new ApiError(409, '任务已结束')
+      if (task.workflow.chat) {
+        const seen = z
+          .strictObject({ revisionId: z.uuid().optional(), version: z.number().int().optional() })
+          .parse(req.body ?? {})
+        if (!canStop(task.status, { revisionId: current(task).id, version: task.events.length }, seen))
+          throw new ApiError(409, '本轮状态已变化，请核对后再操作。')
+      }
       requestStop(task, 'cancelled')
       return { status: task.status }
     })

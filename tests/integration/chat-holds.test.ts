@@ -112,3 +112,20 @@ test('CHAT-08 执行中只接受讨论，不能追加第二个工作区；角色
   await run()
   assert.match((await read()).turns[0]!.answer, /时间.*频率/)
 })
+test('CHAT-06 放弃暂停轮后保留可见候选和限制，原候选仍不可交付', async (t) => {
+  const { run, call, read, send, url } = await start(t, '开放全球活动')
+  await run()
+  const first = (await read()).runs[0]!
+  const { version, revisionId } = first
+  const stop = 'tasks/' + first.id + '/cancel'
+  assert.equal((await call(stop, {})).statusCode, 409)
+  assert.equal((await call(stop, { version, revisionId })).statusCode, 200)
+  const cancelled = await read()
+  assert.equal(cancelled.status, 'OPEN')
+  assert.ok(cancelled.candidates[0]?.patch)
+  assert.equal((await call(url + '/releases')).json().actions.DEPLOY_TEST.binding, undefined)
+  const second = await send('缓存 60 秒')
+  assert.equal(second.runs.length, 2)
+  await run()
+  assert.equal((await read()).runs[1]!.status, 'PAUSED')
+})

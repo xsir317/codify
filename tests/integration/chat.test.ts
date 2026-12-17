@@ -80,3 +80,24 @@ test('M4-04 逐版改时间、标签、窄屏，重复修改、停止本轮、�
   assert.equal(end.candidates[2].delta.length, 1)
   assert.equal(end.candidates[2].patch.changes.length, 2)
 })
+test('M4-07 旧单轮链接返回对话位置，迟到的停止操作不能撤销已核验草稿或修改旧版本', async (t) => {
+  const { as, run } = await session(t)
+  const mira = await as('mira')
+  const thread = (await mira('threads', { project: 'pr', ...message('修改按钮样式') })).json()
+  const task = 'tasks/' + thread.runs[0].id
+  await run()
+  assert.equal((await mira(task + '/cancel', {})).statusCode, 409)
+  const before = (await mira(task)).json()
+  assert.equal(before.threadId, thread.id)
+  assert.equal(before.canDeliver, true)
+  const path = 'threads/' + thread.id
+  const version = (await mira(path)).json().version
+  await mira(path + '/messages', { ...message('修改活动文案'), version })
+  await run()
+  assert.equal((await mira(task)).json().canDeliver, false)
+  assert.equal((await mira(path)).json().candidates.length, 2)
+  assert.equal(
+    (await mira('tasks')).json().some((r: { id: string }) => r.id === before.id),
+    false,
+  )
+})

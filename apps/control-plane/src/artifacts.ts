@@ -102,6 +102,7 @@ export function draft(
     task.workflow.chat && task.status === 'FAILED' && !reviewer && revisionId === current(task).id
   if (
     !failedCheck &&
+    !(task.workflow.chat && ['CANCELLED', 'BLOCKED'].includes(task.status)) &&
     revisionId === current(task).id &&
     !['READY', 'COMPLETED', 'PAUSED', 'WAITING_EVIDENCE', 'AWAITING_REVISION', 'DELIVERING'].includes(
       task.status,
