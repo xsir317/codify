@@ -1,0 +1,35 @@
+.agent-settings select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.agent-settings small {
+  color: var(--sub);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.agent-model {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+  align-items: center;
+}
+.agent-model b {
+  color: #202331;
+}
+.agent-models {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 14px;
+}
+.agent-levels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-bottom: 8px;
+}
+.agent-settings p[role] {
+  font-size: 13px;
+}

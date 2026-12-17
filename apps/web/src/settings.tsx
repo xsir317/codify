@@ -1,5 +1,6 @@
 import { ProjectProfile } from './profile.tsx'
 import { ProjectSetup } from './setup.tsx'
+import { AgentSettingsPanel } from './agent-settings.tsx'
 import { TestData } from './test-data.tsx'
 import { Suggestions } from './suggestions.tsx'
 import { useEffect, useState } from 'react'
@@ -215,6 +216,9 @@ export function Settings(props: Props) {
       </p>
       <div className="stack">
         <ProjectSetup id={props.me.project.id} />
+        {props.me.manage && (
+          <AgentSettingsPanel key={props.me.project.id} project={props.me.project.id} />
+        )}
         {props.me.manage && <TestData project={props.me.project.id} />}
         {props.me.manage && <Suggestions />}
         <Assets {...props} />
