@@ -66,3 +66,42 @@ test('M4-01 回填旧任务可重放，保留旧链接、预警、已交付 PR �
   assert.equal(view.turns.length, 1)
   assert.equal((await mira('threads/' + paused)).json().runs[0].status, 'PAUSED')
 })
+test('M4-02 停止本轮仍可追问。本人主动关闭，旧入口只读，关联继续重验项目和权限', async (t) => {
+  const { as } = await session(t),
+    mira = await as('mira'),
+    bob = await as('bob')
+  const first = { project: 'activity', clientMessageId: randomUUID(), text: '先查库存为什么慢，别改' }
+  const start = (await mira('threads', first)).json()
+  const path = 'threads/' + start.id,
+    runPath = 'tasks/' + start.runs[0].id
+  const close = (version: string) => mira(path + '/close', { version })
+  assert.equal((await close(start.version)).statusCode, 409)
+  assert.equal((await mira(runPath + '/cancel', {})).statusCode, 200)
+  const after = (await mira(path)).json()
+  assert.equal(after.status, 'OPEN')
+  assert.equal(after.canClose, true)
+  assert.equal((await close(start.version)).statusCode, 409)
+  const input = { clientMessageId: randomUUID(), text: '这会影响实际下单吗？', version: after.version }
+  const answer = (await mira(path + '/messages', input)).json()
+  assert.equal(answer.turns.length, 2)
+  assert.match(answer.turns[1].answer, /后端/)
+  const related = { ...first, sourceId: start.id, clientMessageId: randomUUID() }
+  assert.equal((await mira('threads', related)).statusCode, 409)
+  assert.equal((await bob(path + '/close', { version: answer.version })).statusCode, 404)
+  const end = (await close(answer.version)).json()
+  assert.equal(end.status, 'CLOSED')
+  assert.equal((await mira('threads')).json()[0].status, 'CLOSED')
+  assert.equal((await bob('threads')).json().length, 0)
+  assert.equal(
+    (await mira(path + '/messages', { ...input, clientMessageId: randomUUID(), version: end.version }))
+      .statusCode,
+    409,
+  )
+  assert.equal((await bob('threads', related)).statusCode, 404)
+  assert.equal((await mira('threads', { ...related, project: 'pr' })).statusCode, 409)
+  const next = (await mira('threads', related)).json()
+  assert.equal(next.sourceId, start.id)
+  assert.equal(next.status, 'OPEN')
+  assert.notEqual(next.id, start.id)
+  assert.equal(next.candidates.length, 0)
+})

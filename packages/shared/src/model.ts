@@ -68,6 +68,7 @@ export interface Handoff {
   reference?: string
 }
 export interface Workflow {
+  archived?: boolean
   chat?: {
     threadId: string
     project: ProjectMode

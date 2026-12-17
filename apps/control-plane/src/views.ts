@@ -21,9 +21,10 @@ export function projectTask(task: Task, viewer: Role): TaskView {
   const result = attempt?.result
   const visiblePatch = draft(task, viewer)
   const delivery = task.workflow.delivery
-  const canDownload = downloadable(task, viewer)
+  const canDownload = !task.workflow.archived && downloadable(task, viewer)
   const branch = attempt?.packet.manifest.git.targetBranch
   const deliveryPlan =
+    !task.workflow.archived &&
     task.status === 'READY' &&
     visiblePatch &&
     viewer.createPr &&
@@ -105,7 +106,7 @@ export function projectTask(task: Task, viewer: Role): TaskView {
           pr: delivery.pr,
         }
       : undefined,
-    canObserve: canShare(task, viewer),
+    canObserve: !task.workflow.archived && canShare(task, viewer),
     observing: task.workflow.observation?.revisionId === rev.id,
     omitted: !!result?.ok && !!result.patch && !visiblePatch,
     baseCommitSha: rev.baseCommitSha,

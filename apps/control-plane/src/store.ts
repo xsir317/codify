@@ -1,7 +1,7 @@
 import { createDraft } from './handoff-state.ts'
 import { seedProfile } from './profile.ts'
 import { fileURLToPath } from 'node:url'
-import { and, asc, desc, eq, inArray } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
@@ -119,6 +119,7 @@ export function connect(url: string) {
     return db.transaction(async (tx) => {
       const task = await load(tx, id, true)
       if (!task) throw new Error('未找到任务')
+      if (task.workflow.archived) throw new Error('已关闭的对话仅可回看')
       const project = await getProject(task.projectId, tx)
       const role = await getRole(task.projectId, task.actorId, tx)
       if (!project || !role) throw new Error('未找到项目或角色')
@@ -140,6 +141,7 @@ export function connect(url: string) {
       .where(
         and(
           eq(tasks.projectId, projectId),
+          statuses ? sql`${tasks.workflow}->>'archived' IS DISTINCT FROM 'true'` : undefined,
           statuses ? inArray(tasks.status, statuses) : undefined,
           actorId ? eq(tasks.actorId, actorId) : undefined,
         ),
