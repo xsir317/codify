@@ -24,6 +24,7 @@ interface AdapterInput {
   at: number
   mode: 'discuss' | 'read' | 'edit'
   text: string
+  previousText?: string
   options: AgentOptions
   reply?: string
   materialSummary?: string
@@ -87,11 +88,26 @@ function summary(text: string) {
 const introduction = '已检查活动页样本的布局。移动端需优先核对按钮宽度和时间提示。'
 const conclusion = '建议用窄屏预览核对换行，并保留现有导航。本轮只分析，未修改文件。'
 const planText = '活动结束后，希望如何处理活动入口？'
+const planChoices = ['隐藏活动入口', '保留页面并显示已结束']
+const chosen = (text: string) => '已选择「' + text + '」。本轮只确认方案，未修改或发布。'
 function plain(input: AdapterInput) {
+  if (/^我上一条说了什么[？?]?$/.test(input.text))
+    return accepted(
+      input,
+      input.previousText
+        ? '你上一条发给我的消息是「' + input.previousText + '」。'
+        : '这段工作会话里还没有更早的消息。',
+    )
+  if (
+    !input.options.capabilities.questions &&
+    input.previousText === '规划活动结束页' &&
+    planChoices.includes(input.text)
+  )
+    return accepted(input, chosen(input.text))
   const reply = summary(input.text)
     ? introduction + conclusion
     : input.text === '规划活动结束页'
-      ? planText + '可以隐藏入口或保留页面并显示结束提示，请在下一轮说明选择。'
+      ? planText + '可以回复「' + planChoices.join('」或「') + '」，请在下一轮说明选择。'
       : input.text === '生成活动报表'
         ? '当前工作 AI 不支持生成文件，可继续文字讨论。'
         : input.reply
@@ -106,7 +122,7 @@ function interactive(input: AdapterInput) {
       run.question = {
         id: randomUUID(),
         text: planText,
-        options: ['隐藏活动入口', '保留页面并显示已结束'],
+        options: [...planChoices],
       }
       run.endAt += questionLimit
       run.output = planText
@@ -206,7 +222,7 @@ function adapter(engine: string, send: WorkAdapter['send']): WorkAdapter {
         reject('请核对当前问题及可选答案。')
       delete run.question
       run.endAt = now
-      run.output = '已选择「' + text + '」。本轮只确认方案，未修改或发布。'
+      run.output = chosen(text)
       updateUsage(run, text)
     },
   }

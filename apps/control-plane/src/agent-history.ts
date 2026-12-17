@@ -17,7 +17,6 @@ import {
   visibleAgentFiles,
   createAgentArtifact,
 } from './agent-files.ts'
-import { recallReply } from './mock-session.ts'
 import { ApiError } from './api-error.ts'
 import type { ThreadState } from './thread-state.ts'
 import { activeStatuses } from './thread-state.ts'
@@ -108,7 +107,8 @@ export async function callAgent(
     mode,
     at: store.sessions.now(),
     text: body.text,
-    reply: recallReply(state, body.text, session.previousId) ?? reply,
+    previousText: state.turns.find((turn) => turn.clientMessageId === session.previousId)?.text,
+    reply,
     materialSummary: summaries.length
       ? '已核对 ' +
         summaries.join('、') +

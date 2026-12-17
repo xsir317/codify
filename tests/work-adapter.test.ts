@@ -29,6 +29,22 @@ test('ADP-03 纯文本实现一次性返回，图文实现按时产生可核验�
   })
   assert.equal(basic.inspect(single, 1000).status, 'completed')
   assert.equal(single.actualEffortId, undefined)
+  const optionsForBasic = agentOptions({ ...initialAgentSettings, engine: 'mock-text' })
+  const followUp = {
+    ...input,
+    options: optionsForBasic,
+    text: '保留页面并显示已结束',
+    reply: '请先说明方案。',
+  }
+  assert.equal(basic.send(followUp).output, followUp.reply)
+  assert.match(
+    basic.send({ ...followUp, previousText: '规划活动结束页' }).output,
+    /已选择「保留页面并显示已结束」/,
+  )
+  assert.equal(
+    basic.send({ ...followUp, previousText: '规划活动结束页', text: '批准上线' }).output,
+    followUp.reply,
+  )
   assert.throws(() => basic.stop({ ...single, endAt: 2000 }, true, 1500), /强制停止/)
   assert.throws(() => workAdapter('unknown'))
 })

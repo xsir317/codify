@@ -3,7 +3,6 @@ import { and, eq } from 'drizzle-orm'
 import { ApiError } from './api-error.ts'
 import { mockAgentSessions as native, type agentSessions } from './schema.ts'
 import type { Transaction } from './store.ts'
-import type { ThreadState } from './thread-state.ts'
 
 type Binding = Pick<typeof agentSessions.$inferSelect, 'threadId' | 'bindingId' | 'nativeId'>
 const match = (ref: Binding) =>
@@ -43,10 +42,4 @@ export async function disposeMockSession(tx: Transaction, ref: Binding) {
   // Never dispose another thread's data, even if the returned id is wrong.
   const [conflict] = await tx.select({ id: native.id }).from(native).where(eq(native.id, ref.nativeId))
   return !conflict
-}
-
-export function recallReply(state: ThreadState, text: string, previousId?: string) {
-  if (!/^我上一条说了什么[？?]?$/.test(text)) return
-  const turn = state.turns.find((m) => m.clientMessageId === previousId)
-  return turn ? '你上一条发给我的消息是「' + turn.text + '」。' : '这段工作会话里还没有更早的消息。'
 }
