@@ -148,6 +148,8 @@ export function openCodeWorker(store: Store, projectId: string) {
             (ref.providerSession && ref.providerSession !== result.sessionId)
           )
             throw new Error('原生会话不匹配')
+          if (result.actualModelId !== undefined && result.actualModelId !== run.modelId)
+            throw new Error('实际执行模型不匹配')
           if (task) {
             authorizePage(turn.text, work.page, result.page)
             if (result.page === openCodeInitialPage) throw new Error('已回到初始页面')
@@ -160,6 +162,7 @@ export function openCodeWorker(store: Store, projectId: string) {
             else throw new Error('无效工具')
           }
           run.output = checkedReply(result.text)
+          run.actualModelId = result.actualModelId
           run.tools = [...summaries]
           accepted = true
         } catch {

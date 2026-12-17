@@ -43,6 +43,7 @@ async function start(t: TestContext) {
     worker.finish(job, {
       ok: true,
       sessionId,
+      actualModelId: 'qianmian/kimi-k3.1-pro',
       text: '已核对活动页。',
       page,
       tools: page === job.page ? ['read'] : ['read', 'edit'],
@@ -62,6 +63,7 @@ test('ADP-09 真实边界复用原生会话，签名后只核验实际代码，�
   await finish(job)
   const reply = await read()
   assert.equal(reply.turns[0]?.answer, '已核对活动页。')
+  assert.equal(reply.turns[0]?.agent?.actualModelId, 'qianmian/kimi-k3.1-pro')
   assert.ok(!JSON.stringify(reply).includes(native))
   const firstEdit = await send('把活动页标题改为「暖冬特惠」')
   assert.equal(firstEdit.statusCode, 200, firstEdit.body)
@@ -94,6 +96,18 @@ test('ADP-09 真实边界复用原生会话，签名后只核验实际代码，�
   assert.equal((await read()).candidates[1]?.preview?.buttonLabel, '查询库存')
   assert.equal((await release()).actions.PUBLISH.binding, undefined)
   assert.ok((await testIt()).actions.PUBLISH.binding)
+})
+test('ADP-09 真实回执缺少模型信息时不推断，实际模型不匹配时不采用结果', async (t) => {
+  const { worker, claim, read, send, native } = await start(t)
+  const job = await claim()
+  const result = { ok: true as const, sessionId: native, text: '已核对', page: job.page, tools: [] }
+  await worker.finish(job, result)
+  assert.equal((await read()).turns[0]?.agent?.actualModelId, undefined)
+  await send('请继续讨论')
+  await worker.finish(await claim(), { ...result, actualModelId: 'other/model', text: '不应展示' })
+  const view = await read()
+  assert.equal(view.session?.status, 'EXPIRED')
+  assert.ok(!JSON.stringify(view).includes('不应展示'))
 })
 test('ADP-09 未领取前可立即停止，不会再进入工作节点', async (t) => {
   const { worker, read, call, url } = await start(t)
