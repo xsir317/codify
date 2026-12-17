@@ -1,16 +1,25 @@
 import type { AgentChoice, AgentOptions } from '../../../packages/shared/src/agent-catalog.ts'
 import {
+  agentFileAccept,
   maxAgentFiles,
   maxAgentFileBytes,
   agentFileMime,
 } from '../../../packages/shared/src/agent-files.ts'
 
-export function fileWarning(input: Pick<File, 'name' | 'size'>[], existing: number): string | undefined {
-  if (input.length + existing > maxAgentFiles) return '每条消息最多添加 ' + maxAgentFiles + ' 个附件。'
+export function fileWarning(
+  input: Pick<File, 'name' | 'size'>[],
+  existing: number,
+  limits?: AgentOptions['models'][number]['inputLimits'],
+): string | undefined {
+  const count = Math.min(limits?.maxFiles ?? maxAgentFiles, maxAgentFiles)
+  const bytes = Math.min(limits?.maxFileBytes ?? maxAgentFileBytes, maxAgentFileBytes)
+  const formats = limits?.formats ?? agentFileAccept.split(',')
+  if (input.length + existing > count) return '每条消息最多添加 ' + count + ' 个附件。'
   for (const { name, size } of input) {
-    if (!agentFileMime(name)) return '不支持此格式，请添加 TXT、MD、CSV、JSON、PNG 或 JPG 文件。'
-    if (size > maxAgentFileBytes)
-      return '文件过大，单个文件不能超过 ' + maxAgentFileBytes / 1024 / 1024 + ' MB。'
+    if (!agentFileMime(name) || !formats.some((ext) => name.toLowerCase().endsWith(ext)))
+      return '不支持此格式，可用格式为 ' + formats.join('、') + '。'
+    if (size > bytes)
+      return '文件过大，单个文件不能超过 ' + (bytes / 1024).toLocaleString('zh-CN') + ' KB。'
     if (size === 0) return '请勿添加空文件。'
   }
 }

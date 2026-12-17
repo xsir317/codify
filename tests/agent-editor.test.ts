@@ -75,6 +75,15 @@ test('放入、选取与粘贴的材料在发送前统一检查格式、总数�
   assert.match(fileWarning([{ ...png, size: 0 }], 0)!, /空文件/)
 })
 
+test('切换后重新按模型声明的格式和大小复核草稿', () => {
+  const limits = { maxFiles: 1, maxFileBytes: 1024, formats: ['.md'] }
+  const file = { name: '说明.MD', size: 1024 }
+  assert.equal(fileWarning([file], 0, limits), undefined)
+  assert.match(fileWarning([file], 1, limits)!, /最多/)
+  assert.match(fileWarning([{ ...file, size: 1025 }], 0, limits)!, /过大/)
+  assert.match(fileWarning([{ ...file, name: '说明.csv' }], 0, limits)!, /格式/)
+})
+
 test('重发同一意图沿用标识，改变附件、模型或目标请求都视为新意图', () => {
   const payload = { text: '查看', fileIds: ['a'], modelId: 'vision' }
   const first = retryId(undefined, payload)
