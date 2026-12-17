@@ -39,7 +39,7 @@ import { Avatar, Mark, Modal, Status, Tick, date, message, request } from './ui.
 import { Compose } from './compose.tsx'
 import { Detail } from './detail.tsx'
 import './styles.css'
-import { Chat, projects } from './chat.tsx'
+import { Chat, projects, SessionNotice } from './chat.tsx'
 import type { ThreadSummary } from '../../../packages/shared/src/threads.ts'
 
 type Dialog = 'member' | 'permission' | 'project' | null
@@ -139,6 +139,7 @@ function TaskList({
                   {'project' in task && projects[task.project] + ' · '}
                   <code>#{task.id.slice(0, 8)}</code>
                 </small>
+                {'project' in task && <SessionNotice thread={task} />}
               </span>
               {'project' in task ? (
                 <span className={'badge ' + (task.status === 'CLOSED' ? 'muted' : 'purple')}>

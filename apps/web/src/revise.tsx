@@ -3,8 +3,9 @@ import { useState } from 'react'
 import { titles, type TaskView } from '../../../packages/shared/src/views.ts'
 import { request, message, date } from './ui.tsx'
 
-export function Respond({ task }: { task: TaskView }) {
-  const [appeal, choose] = useState(false)
+export function Respond({ task, appealOnly }: { task: TaskView; appealOnly: boolean }) {
+  const [selected, choose] = useState(false)
+  const appeal = appealOnly || selected
   const [kind, select] = useState('')
   const [instruction, write] = useState('')
   const [evidence, attach] = useState('')
@@ -28,16 +29,22 @@ export function Respond({ task }: { task: TaskView }) {
   const execute = task.reviews.at(-1)?.action === 'EXECUTE'
   return (
     <section className="panel review-form">
-      <h3>由你决定下一步</h3>
-      <p>可以暂不处理，或放弃本轮。修订后，{execute ? '执行' : '交付'}前仍需技术负责人确认。</p>
-      <div className="filter">
-        <button aria-pressed={!appeal} onClick={() => choose(false)}>
-          修改方案
-        </button>
-        <button aria-pressed={appeal} onClick={() => choose(true)}>
-          保留原方案，申请复核
-        </button>
-      </div>
+      {appealOnly ? (
+        <h3>保留原方案，申请复核</h3>
+      ) : (
+        <>
+          <h3>由你决定下一步</h3>
+          <p>可以暂不处理，或放弃本轮。修订后，{execute ? '执行' : '交付'}前仍需技术负责人确认。</p>
+          <div className="filter">
+            <button aria-pressed={!appeal} onClick={() => choose(false)}>
+              修改方案
+            </button>
+            <button aria-pressed={appeal} onClick={() => choose(true)}>
+              保留原方案，申请复核
+            </button>
+          </div>
+        </>
+      )}
       {appeal ? (
         <label>
           补充说明或证据

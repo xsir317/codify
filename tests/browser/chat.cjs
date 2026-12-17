@@ -10,11 +10,13 @@ mkdirSync(output, { recursive: true })
 const modes = process.argv.slice(2)
 const scenario = (name) => !modes.length || modes.includes(name)
 async function run(browser, width) {
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     baseURL,
     viewport: { width, height: width < 600 ? 844 : 940 },
     locale: 'zh-CN',
+    timezoneId: 'Asia/Shanghai',
   })
+  const page = await context.newPage()
   const failures = []
   page.on('pageerror', (error) => failures.push(error.message))
   page.setDefaultTimeout(15000)
@@ -108,7 +110,15 @@ async function run(browser, width) {
         .filter({ hasText: id.slice(0, 8) })
         .click()
       await button('关联新对话').click()
+      assert.equal(await input.inputValue(), '')
+      assert.doesNotMatch(await page.locator('.welcome').innerText(), /最新的 main/)
+      const creation = page.waitForRequest(
+        (req) => req.method() === 'POST' && req.url().endsWith('/api/threads'),
+      )
       await send('下单时是否校验？')
+      const { clientMessageId, ...body } = (await creation).postDataJSON()
+      assert.ok(clientMessageId)
+      assert.deepEqual(body, { project: 'activity', sourceId: id, text: '下单时是否校验？' })
       await page.getByRole('link', { name: '查看原任务' }).waitFor()
       assert.notEqual(page.url(), url)
       await close()
@@ -126,6 +136,105 @@ async function run(browser, width) {
   const compact = '再改一下小屏排版'
   const version = (n) => button('查看 V' + n + ' 差异')
   const dialog = page.getByRole('dialog')
+  // Only vary the time projection of the thread just created by this test.
+  // Creation, history, review, delivery and closing use the real sample API.
+  const expired = { status: 'EXPIRED', expiring: false, expiresAt: '2025-01-02T08:00:00Z' }
+  const expiredTitle = '此工作会话已过期'
+  const sessionSnapshot = async (tab, session) => {
+    const endpoint = '**/api/threads/' + page.url().split('/').at(-1)
+    await tab.route(endpoint, async (route) => {
+      const response = await route.fetch()
+      const thread = await response.json()
+      await route.fulfill({ response, json: { ...thread, session: session() } })
+    })
+  }
+  const expiredForm = async (action) => {
+    await button(action).waitFor()
+    const tab = await context.newPage()
+    try {
+      await sessionSnapshot(tab, () => expired)
+      await tab.goto(page.url())
+      await tab.getByText(expiredTitle, { exact: true }).waitFor({ timeout: 5000 })
+      assert.equal(await tab.getByRole('button', { name: action }).count(), 0)
+      assert.ok(await tab.getByRole('button', { name: '放弃本轮' }).isVisible())
+      if (action === '提交修订')
+        assert.ok(await tab.getByRole('button', { name: '提交复核申请' }).isVisible())
+    } finally {
+      await tab.unrouteAll({ behavior: 'wait' })
+      await tab.close()
+    }
+  }
+  if (scenario('session')) {
+    await start('activity', timestamp)
+    await version(1).waitFor()
+    await button('提交测试').waitFor()
+    let session = { status: 'DORMANT', expiring: true, expiresAt: '2031-01-02T08:00:00Z' }
+    await sessionSnapshot(page, () => session)
+    const composer = page.locator('.composer')
+    const warning = composer.getByText(/预计.*2031年1月2日.*过期/)
+    await warning.waitFor({ timeout: 6000 })
+    await shot('expiring')
+    session = { status: 'ACTIVE', expiring: false, expiresAt: '2031-01-09T08:00:00Z' }
+    await send(follow)
+    await warning.waitFor({ state: 'hidden' })
+    await input.fill('未发送的旧草稿')
+    const atEnd = () =>
+      page.getByRole('log').evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop < 2)
+    assert.ok(await atEnd(), '发出追问后应能看到完整答复')
+    session = expired
+    await composer.getByText(expiredTitle, { exact: true }).waitFor()
+    assert.ok(await atEnd(), '过期提示不能遮挡最新答复')
+    assert.equal(await input.count(), 0)
+    assert.equal(await button('发送').count(), 0)
+    assert.match(await composer.innerText(), /最新的 main.*未合并/)
+    assert.equal(await page.locator('.chat-header .badge').innerText(), '打开')
+    assert.deepEqual(await page.locator('.question p').allTextContents(), [timestamp, follow])
+    await shot('expired')
+    await version(1).click()
+    await page.keyboard.press('Escape')
+    await button('提交测试').click()
+    await button('确认提测 V1').waitFor()
+    await button('取消').click()
+    const posts = []
+    const recordPost = (req) => {
+      if (req.method() === 'POST') posts.push(req.url())
+    }
+    page.on('request', recordPost)
+    await button('新开关联对话').click()
+    assert.equal(await input.inputValue(), '')
+    assert.match(await page.locator('.welcome').innerText(), /最新的 main/)
+    assert.ok(await button('发送').isDisabled())
+    assert.equal(await page.locator('.question').count(), 0)
+    await input.fill('新需求')
+    await shot('linked')
+    const source = page.getByRole('link', { name: '查看原任务' })
+    assert.equal(await source.getAttribute('href'), new URL(page.url()).hash)
+    assert.equal(await source.getAttribute('target'), '_blank')
+    await button('取消关联').click()
+    page.off('request', recordPost)
+    assert.equal(await input.count(), 0)
+    assert.deepEqual(posts, [])
+    const id = page.url().split('/').at(-1)
+    await page.route('**/api/threads', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const response = await route.fetch()
+      const rows = await response.json()
+      await route.fulfill({
+        response,
+        json: rows.map((row) => (row.id === id ? { ...row, session } : row)),
+      })
+    })
+    await navigate('我的任务')
+    const row = page.locator('.task-row').filter({ hasText: id.slice(0, 8) })
+    await row.getByText('工作会话已过期').waitFor()
+    await row.click()
+    await button('新开关联对话').waitFor()
+    await page.reload()
+    await button('新开关联对话').waitFor()
+    await close()
+    assert.equal(await button('新开关联对话').count(), 0)
+    await page.unrouteAll({ behavior: 'wait' })
+  }
   if (scenario('pr')) {
     await start('pr', '改成 15 秒会怎样？')
     await send('按刚才的改')
@@ -171,7 +280,9 @@ async function run(browser, width) {
     await close()
   }
   if (scenario('scope')) {
-    await start('pr', '改按钮和计价')
+    await start('pr', first)
+    await send('改按钮和计价')
+    await expiredForm('只改样式，两项独立')
     await button('只改样式，两项独立').click()
     await version(1).waitFor()
     await page.getByText('计价需求 · 草稿未发送', { exact: true }).waitFor()
@@ -431,6 +542,7 @@ async function run(browser, width) {
       }
       await decide('建议缓存 60 秒后再复核。', '退回修改', '确认退回')
       await page.getByLabel('修订方案').waitFor()
+      await expiredForm('提交修订')
       await send('改成 15 秒会怎样？')
       assert.equal(await version(2).count(), 0)
       assert.equal(await page.getByLabel('我的修订说明').inputValue(), '')
@@ -473,7 +585,7 @@ async function run(browser, width) {
   }
 
   assert.deepEqual(failures, [])
-  await page.close()
+  await context.close()
   console.log(width + 'px 工作台对话通过')
 }
 async function main() {

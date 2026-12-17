@@ -161,8 +161,41 @@ main.workbench {
 .chat-header > button {
   flex: none;
 }
-.chat-header a {
+.chat-header a,
+.welcome a {
   color: var(--accent);
+}
+.workbench .new-chat {
+  padding: 0 16px;
+}
+.session-warning {
+  display: flex;
+  gap: 3px 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--warn);
+  margin: 8px 0;
+}
+.expired-session {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  border-radius: 14px;
+}
+.expired-session svg {
+  color: var(--warn);
+}
+.expired-session p {
+  font-size: 13px;
+  color: var(--sub);
+  margin-top: 6px;
+}
+.expired-session .actions {
+  padding: 0;
+  gap: 8px;
+}
+.expired-session .actions button {
+  margin-left: 0;
 }
 .filter select {
   background: white;

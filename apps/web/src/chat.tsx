@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   FileSearch,
@@ -7,8 +7,14 @@ import {
   Terminal,
   GitCompareArrows,
   ChevronDown,
+  Clock3,
 } from 'lucide-react'
-import { projectModes, type ProjectMode, type ThreadView } from '../../../packages/shared/src/threads.ts'
+import {
+  projectModes,
+  type ProjectMode,
+  type ThreadSummary,
+  type ThreadView,
+} from '../../../packages/shared/src/threads.ts'
 import type { SessionInfo, TaskView } from '../../../packages/shared/src/views.ts'
 import { TaskReview, Timeline } from './detail.tsx'
 import { DeliveryPanel } from './delivery.tsx'
@@ -24,6 +30,17 @@ export const projects: Record<ProjectMode, string> = {
   brand: '联名活动页',
   pr: '活动页 · 仅交 PR',
 }
+export function SessionNotice({ thread }: { thread: ThreadSummary }) {
+  const { session } = thread
+  if (!session || thread.status !== 'OPEN') return null
+  if (session.status === 'EXPIRED') return <small className="amber">工作会话已过期</small>
+  if (!session.expiring) return null
+  const expiry = new Date(session.expiresAt).toLocaleString('zh-CN', {
+    dateStyle: 'long',
+    timeStyle: 'short',
+  })
+  return <small className="amber">工作会话预计 {expiry} 过期</small>
+}
 const examples = ['库存为什么慢，先查别改', '只加上次更新时间，别改频率', '修改按钮样式']
 const running = (run: TaskView) =>
   ['CREATED', 'REVIEWING', 'QUEUED', 'DISPATCHED', 'RUNNING', 'CHECKING', 'DELIVERING'].includes(
@@ -37,6 +54,9 @@ function Run({ run, thread, inspect }: { run: TaskView; thread: ThreadView; insp
   const versions = thread.candidates.filter((c) => c.runId === run.id)
   const readOnly = thread.status === 'CLOSED'
   const reply = needsResponse(run) || !!run.handoff || !!run.advice.length
+  const review = (
+    <TaskReview task={run} readOnly={readOnly} sessionExpired={thread.session?.status === 'EXPIRED'} />
+  )
   return (
     <div className="run-card" id={'run-' + run.id}>
       <div className="run-strip">
@@ -69,7 +89,7 @@ function Run({ run, thread, inspect }: { run: TaskView; thread: ThreadView; insp
               </div>
             )}
             {!readOnly && (run.canObserve || run.observing) && <Share task={run} />}
-            {!reply && <TaskReview task={run} readOnly={readOnly} />}
+            {!reply && review}
             <Timeline task={run} />
           </div>
         </details>
@@ -80,11 +100,7 @@ function Run({ run, thread, inspect }: { run: TaskView; thread: ThreadView; insp
           </button>
         ))}
       </div>
-      {reply && (
-        <div className="stack">
-          <TaskReview task={run} readOnly={readOnly} />
-        </div>
-      )}
+      {reply && <div className="stack">{review}</div>}
       {run.status === 'FAILED' && run.patch && <PatchPanel task={run} patch={run.patch} />}
       {run.delivery && <DeliveryPanel task={run} readOnly={readOnly} />}
     </div>
@@ -101,12 +117,27 @@ function Messages({
   receipts?: ReleaseRecord[]
 }) {
   const log = useRef<HTMLDivElement>(null)
+  const atEnd = useRef(true)
   const last = thread.turns.at(-1)
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
   }, [last?.clientMessageId, last?.answer, receipts?.length])
+  // Expiry changes the composer height. Keep the last reply visible unless
+  // the reader has scrolled back to an earlier message.
+  useLayoutEffect(() => {
+    if (atEnd.current && log.current) log.current.scrollTop = log.current.scrollHeight
+  }, [thread.session?.expiring, thread.session?.status])
   return (
-    <div className="messages" ref={log} role="log" aria-label="对话记录" tabIndex={0}>
+    <div
+      className="messages"
+      ref={log}
+      role="log"
+      aria-label="对话记录"
+      tabIndex={0}
+      onScroll={({ currentTarget: box }) => {
+        atEnd.current = box.scrollHeight - box.clientHeight - box.scrollTop < 2
+      }}
+    >
       {thread.turns.map((turn, index) => {
         const run = thread.runs.find((r) => r.id === turn.runId)
         const until = thread.turns[index + 1]?.at
@@ -138,7 +169,7 @@ function Messages({
 
 type ChatProps = { id?: string; me: SessionInfo; open: (route: string) => void }
 export function Chat({ id, me, open }: ChatProps) {
-  const [thread, setThread] = useState<ThreadView>()
+  const [snapshot, setThread] = useState<ThreadView>()
   const [project, select] = useState<ProjectMode>('activity')
   const [text, write] = useState('')
   const [busy, wait] = useState(false)
@@ -152,8 +183,10 @@ export function Chat({ id, me, open }: ChatProps) {
   const input = useRef<HTMLTextAreaElement>(null)
   const pending = useRef<{ text: string; project: ProjectMode; clientMessageId: string }>(null)
   const path = 'threads/' + encodeURIComponent(id ?? '')
+  const thread = linking ? undefined : snapshot
   const active = thread?.runs.find(running)
   const closed = thread?.status === 'CLOSED'
+  const expired = !closed && thread?.session?.status === 'EXPIRED'
   const candidate = thread?.candidates.at(-1)
   const version = thread?.candidates.find((c) => c.id === selected)
   const draft = thread?.runs.find((r) => r.id === candidate?.runId)
@@ -161,6 +194,13 @@ export function Chat({ id, me, open }: ChatProps) {
   const flow = useRelease(thread, busy)
   const locked = busy || !!flow.busy
   const canClose = !locked && !!thread?.canClose && flow.view?.progress !== '待核对'
+  function toggleLink() {
+    if (locked) return
+    pending.current = null
+    write('')
+    fail('')
+    link(!linking)
+  }
   async function recheck(candidateId: string) {
     if (!thread || locked) return
     wait(true)
@@ -227,7 +267,7 @@ export function Chat({ id, me, open }: ChatProps) {
   }, [id, busy])
   async function send() {
     const value = text.trim()
-    if (locked || !value || active) return
+    if (locked || !value || active || closed || expired) return
     const previous = pending.current
     const clientMessageId =
       previous && previous.text === value && previous.project === project
@@ -238,17 +278,16 @@ export function Chat({ id, me, open }: ChatProps) {
     fail('')
     try {
       const body = { clientMessageId, text: value }
-      const result =
-        thread && !linking
-          ? await request<ThreadView>(path + '/messages', { ...body, version: thread.version })
-          : await request<ThreadView>('threads', {
-              ...body,
-              project: thread?.project ?? project,
-              sourceId: thread?.id,
-            })
+      const result = thread
+        ? await request<ThreadView>(path + '/messages', { ...body, version: thread.version })
+        : await request<ThreadView>('threads', {
+            ...body,
+            project: snapshot?.project ?? project,
+            sourceId: snapshot?.id,
+          })
       pending.current = null
       write('')
-      if (thread && !linking) {
+      if (thread) {
         setThread(result)
         expand(false)
         flow.onMessage(result, clientMessageId)
@@ -265,10 +304,40 @@ export function Chat({ id, me, open }: ChatProps) {
       wait(false)
     }
   }
-  if (id && !thread) return <p className={offline ? 'error' : 'loading'}>{offline || '正在读取对话…'}</p>
+  if (id && !snapshot)
+    return <p className={offline ? 'error' : 'loading'}>{offline || '正在读取对话…'}</p>
+  const closeButton = thread && !closed && (
+    <button
+      className={expired ? 'secondary' : 'quiet'}
+      title={thread.closeReason}
+      disabled={!canClose}
+      onClick={() => ask(thread.version)}
+    >
+      关闭任务
+    </button>
+  )
   return (
     <section className={thread ? (candidate ? 'chat has-results' : 'chat') : 'new-chat'}>
-      {!thread ? (
+      {linking && snapshot ? (
+        <div className="welcome">
+          <div className="thread-action">
+            <small>
+              {projects[snapshot.project]} ·{' '}
+              <a href={'#thread/' + snapshot.id} target="_blank" rel="noopener">
+                查看原任务
+              </a>
+            </small>
+            <button className="quiet" disabled={busy} onClick={toggleLink}>
+              取消关联
+            </button>
+          </div>
+          <h1>新开关联对话</h1>
+          <p className="subtext">
+            请重新说明需求。发送首条消息后，系统会创建新任务，重新核对权限、基线和原有限制。
+            {snapshot.session?.status === 'EXPIRED' && '开发将从最新的 main 开始。'}
+          </p>
+        </div>
+      ) : !thread ? (
         <div className="welcome">
           <h1>今天想解决什么问题？</h1>
           <p className="subtext">直接提问或说明希望做的改动。模拟 OpenCode 仅支持活动页样本。</p>
@@ -309,16 +378,7 @@ export function Chat({ id, me, open }: ChatProps) {
                 </span>
               </h1>
             </div>
-            {!closed && (
-              <button
-                className="quiet"
-                title={thread.closeReason}
-                disabled={!canClose}
-                onClick={() => ask(thread.version)}
-              >
-                关闭任务
-              </button>
-            )}
+            {!expired && closeButton}
             {confirm && !closed && (
               <Modal title="关闭任务" close={() => ask(undefined)}>
                 <p>
@@ -327,7 +387,7 @@ export function Chat({ id, me, open }: ChatProps) {
                 {text.trim() && <p>未发送的草稿会丢失。</p>}
                 <div className="actions">
                   <button className="secondary" onClick={() => ask(undefined)}>
-                    继续讨论
+                    {expired ? '保持打开' : '继续讨论'}
                   </button>
                   <button className="primary" disabled={!canClose} onClick={() => finish()}>
                     确认关闭
@@ -427,15 +487,29 @@ export function Chat({ id, me, open }: ChatProps) {
         )}
         {closed && (
           <div className="thread-action">
-            <small>
-              {linking
-                ? '首条消息将开启关联任务，重新核对权限与基线。'
-                : '任务已关闭。需要继续时，可以关联新对话。'}
-            </small>
-            <button className="secondary" onClick={() => link(!linking)}>
-              {linking ? '取消关联' : '关联新对话'}
+            <small>任务已关闭。需要继续时，可以关联新对话。</small>
+            <button className="secondary" disabled={locked} onClick={toggleLink}>
+              关联新对话
             </button>
           </div>
+        )}
+        {expired && (
+          <section className="expired-session">
+            <h3 role="status">
+              <Clock3 size={17} />
+              此工作会话已过期
+            </h3>
+            <p>
+              你仍可查看历史记录。需要继续开发时，请新开对话，重新说明需求。新任务会从最新的 main
+              开始，未合并的改动不会自动带入。
+            </p>
+            <div className="actions">
+              <button className="primary" disabled={locked} onClick={toggleLink}>
+                新开关联对话
+              </button>
+              {closeButton}
+            </div>
+          </section>
         )}
         {!closed && thread?.closeReason && (
           <div className="thread-action">
@@ -456,7 +530,14 @@ export function Chat({ id, me, open }: ChatProps) {
             {error}
           </p>
         )}
-        {(!closed || linking) && (
+        {!closed && !expired && thread?.session?.expiring && (
+          <div className="session-warning" role="status">
+            <Clock3 size={15} />
+            <SessionNotice thread={thread} />
+            <small>查看记录不会延长有效期。</small>
+          </div>
+        )}
+        {!closed && !expired && (
           <form
             className="editor"
             onSubmit={(e) => {
@@ -466,12 +547,19 @@ export function Chat({ id, me, open }: ChatProps) {
           >
             <textarea
               aria-label="消息"
+              autoFocus={linking}
               ref={input}
               value={text}
               maxLength={1000}
               onChange={(e) => write(e.target.value)}
               readOnly={busy}
-              placeholder={thread ? '继续讨论或安排下一步…' : '例如，活动页的库存为什么更新得慢？'}
+              placeholder={
+                linking
+                  ? '说明这次希望解决的问题…'
+                  : thread
+                    ? '继续讨论或安排下一步…'
+                    : '例如，活动页的库存为什么更新得慢？'
+              }
               onKeyDown={(e) => {
                 if (
                   e.key === 'Enter' &&
@@ -502,7 +590,7 @@ export function Chat({ id, me, open }: ChatProps) {
             </div>
           </form>
         )}
-        {!thread && (
+        {!snapshot && (
           <>
             <div className="scope-bar">
               <History size={15} />

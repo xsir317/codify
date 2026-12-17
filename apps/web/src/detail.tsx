@@ -90,10 +90,18 @@ function ScopePanel({ task }: { task: TaskView }) {
     </section>
   )
 }
-export function TaskReview({ task, readOnly = false }: { task: TaskView; readOnly?: boolean }) {
+export function TaskReview({
+  task,
+  readOnly = false,
+  sessionExpired = false,
+}: {
+  task: TaskView
+  readOnly?: boolean
+  sessionExpired?: boolean
+}) {
   return (
     <>
-      {!readOnly && task.status === 'AWAITING_SCOPE' && <ScopePanel task={task} />}
+      {!readOnly && !sessionExpired && task.status === 'AWAITING_SCOPE' && <ScopePanel task={task} />}
       {task.handoff && (
         <Proposal
           readOnly={readOnly}
@@ -101,7 +109,10 @@ export function TaskReview({ task, readOnly = false }: { task: TaskView; readOnl
           value={task.handoff}
         />
       )}
-      <Reviews readOnly={readOnly} task={task} />
+      <Reviews
+        readOnly={readOnly || (sessionExpired && task.reviews.at(-1)?.action === 'EXECUTE')}
+        task={task}
+      />
       {task.advice.map((a) => (
         <section className="panel" key={a.at}>
           <div className="section-title">
@@ -128,7 +139,9 @@ export function TaskReview({ task, readOnly = false }: { task: TaskView; readOnl
           </small>
         </section>
       ))}
-      {!readOnly && task.status === 'AWAITING_REVISION' && <Respond task={task} />}
+      {!readOnly && task.status === 'AWAITING_REVISION' && (
+        <Respond task={task} appealOnly={sessionExpired} />
+      )}
       <Previous task={task} />
     </>
   )
