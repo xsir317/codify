@@ -4,6 +4,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { compileScope, readable, safePath, type GitScope } from '../../../packages/shared/src/scope.ts'
 import { git, requireCommit, textGit } from './git.ts'
 
+import { collect } from './files.ts'
+import { validateParent, type Dispatch } from '../../../packages/shared/src/dispatch.ts'
 import type { ProjectFile } from '../../../packages/shared/src/artifacts.ts'
 
 export function validateScope(scope: GitScope) {
@@ -55,7 +57,30 @@ export function readBaseline(repo: string, sha: string, scope: GitScope): Projec
 }
 
 export function prepare(repo: string, directory: string, sha: string, scope: GitScope) {
+  return prepareWorkspace(repo, directory, sha, scope).baseline
+}
+
+export function prepareWorkspace(
+  repo: string,
+  directory: string,
+  sha: string,
+  scope: GitScope,
+  packet?: Dispatch,
+) {
   const baseline = readBaseline(repo, sha, scope)
+  const files = new Map(baseline.map((f) => [f.path, f]))
+  if (packet) {
+    const { manifest, work, parentChanges } = packet
+    if (manifest.baseCommitSha !== sha) throw new Error('基线与本轮授权不符')
+    validateParent(manifest, work, scope, parentChanges)
+    for (const { path, before, after } of parentChanges ?? []) {
+      const file = files.get(path)
+      if (!isDeepStrictEqual(before, file ? { mode: file.mode, text: file.text } : null))
+        throw new Error('父版原文与基线不匹配')
+      if (after) files.set(path, { path, mode: after.mode, text: after.text })
+      else files.delete(path)
+    }
+  }
   mkdirSync(directory)
   try {
     if (scope.historyMode === 'full') {
@@ -67,12 +92,17 @@ export function prepare(repo: string, directory: string, sha: string, scope: Git
       git(directory, ['read-tree', sha])
     }
     // Write the same authorized bytes in both modes, without checkout filters.
-    for (const file of baseline) {
+    for (const file of files.values()) {
       const dest = join(directory, file.path)
       mkdirSync(dirname(dest), { recursive: true })
       writeFileSync(dest, file.text, { flag: 'wx', mode: file.mode === '100755' ? 0o755 : 0o644 })
     }
-    return baseline
+    const prior = packet?.parentChanges ? collect(directory) : baseline
+    if (packet?.parentChanges) {
+      if (prior.length !== files.size || prior.some((f) => !isDeepStrictEqual(f, files.get(f.path))))
+        throw new Error('工作区与父候选不符')
+    }
+    return { baseline, prior }
   } catch (error) {
     rmSync(directory, { recursive: true, force: true })
     throw error

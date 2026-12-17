@@ -19,6 +19,8 @@ export type Inspection =
 
 export interface Patch {
   changes: Change[]
+  /** Host-observed delta against the previous candidate, including reversions. */
+  incremental?: Change[]
   impact?: Impact
   exitCode: number | null
   untested: string[]
@@ -26,4 +28,6 @@ export interface Patch {
 export interface PagePreview {
   title: string
   accent: boolean
+  timestampLabel?: string
+  compact?: boolean
 }

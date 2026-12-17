@@ -1,7 +1,7 @@
 import { allowedByReview, holdFor, canDecide } from './authority.ts'
 import { randomUUID } from 'node:crypto'
 import { digest } from '../../../packages/shared/src/sign.ts'
-import type { Work } from '../../../packages/shared/src/dispatch.ts'
+import { workFamily, type Work } from '../../../packages/shared/src/dispatch.ts'
 import type { Review, Impact, ReviewTarget } from '../../../packages/shared/src/review.ts'
 import type { Slot, ContextSnapshot } from '../../../packages/shared/src/context.ts'
 import type { Task, Role, CreateRequest, Project } from '../../../packages/shared/src/model.ts'
@@ -14,7 +14,7 @@ import type { Store, Transaction } from './store.ts'
 function planImpact({ kind }: Work): Impact {
   if (kind === 'poll') return { type: 'READ', audience: 'global', seconds: 1 }
   if (kind === 'local') return { type: 'LOCAL' }
-  if (kind === 'price' || kind === 'style' || kind === 'copy') return { type: 'NONE' }
+  if (kind === 'price' || workFamily(kind) === 'page') return { type: 'NONE' }
   return { type: 'EXPLORE' }
 }
 export function reviewSubject(task: Task, actor: Role, stage: ReviewTarget['stage']) {
@@ -25,19 +25,24 @@ export function reviewSubject(task: Task, actor: Role, stage: ReviewTarget['stag
   if (stage === 'CHANGE' && (!patch?.impact || patch.exitCode !== 0)) throw new Error('缺少宿主变更证据')
   const impact = stage === 'PLAN' ? planImpact(work) : patch!.impact!
   const service =
-    work.kind === 'price'
-      ? 'pricing'
-      : work.kind === 'style' || work.kind === 'copy'
-        ? 'page'
-        : 'inventory'
+    work.kind === 'price' ? 'pricing' : workFamily(work.kind) === 'page' ? 'page' : 'inventory'
   const subject = stage === 'PLAN' ? { rev, work } : { rev, patch, attemptId: attempt!.id }
+  const chat = task.workflow.chat
+  const bound = chat
+    ? {
+        ...subject,
+        threadId: chat.threadId,
+        project: chat.project,
+        parent: chat.parent ? { id: chat.parent.id, digest: chat.parent.digest } : null,
+      }
+    : subject
   const target: ReviewTarget = {
     projectId: task.projectId,
     taskId: task.id,
     revisionId: rev.id,
     stage,
     action: stage === 'PLAN' ? 'EXECUTE' : 'DELIVER',
-    subjectDigest: digest(subject),
+    subjectDigest: digest(bound),
     scopeHash: digest({
       actorId: actor.actorId,
       scope: scopeFor(actor, work),

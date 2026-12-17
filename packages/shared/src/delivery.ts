@@ -4,6 +4,7 @@ import type { Change } from './artifacts.ts'
 import { digest, sign, validSignature, type Signed } from './sign.ts'
 import {
   featureBranch,
+  checkedDelta,
   filesFor,
   supports,
   type Dispatch,
@@ -11,7 +12,6 @@ import {
   type PermissionManifest,
   type Work,
 } from './dispatch.ts'
-import { writable } from './scope.ts'
 import { titles } from './views.ts'
 
 export type Finding = 'CONFIRMED' | 'ABSENT' | 'CONFLICT' | 'UNKNOWN'
@@ -32,7 +32,7 @@ export type DeliverySpec = {
   body: string
   createdAt: number
 }
-export type DeliveryJob = { spec: DeliverySpec; changes: Change[] }
+export type DeliveryJob = { spec: DeliverySpec; changes: Change[]; parentChanges?: Change[] }
 export const approvalTTL = 10000
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const sha = /^[a-f0-9]{40}$/
@@ -58,11 +58,12 @@ export function prepareDelivery(
   createdAt: number,
 ): DeliveryJob {
   const { manifest, work } = packet
-  if (Object.entries(target).some(([k, v]) => manifest[k as keyof Target] !== v))
+  if (Object.entries(target).some(([k, v]) => !isDeepStrictEqual(manifest[k as keyof Target], v)))
     throw new Error('交付目标不符')
   const patchDigest = digest(changes)
   const job: DeliveryJob = {
     changes,
+    ...(packet.parentChanges ? { parentChanges: packet.parentChanges } : {}),
     spec: {
       target,
       work,
@@ -109,26 +110,13 @@ export function checkJob(job: DeliveryJob) {
     digest(changes) !== s.patchDigest
   )
     throw new Error('交付目标、授权或审核摘要不一致')
-  const paths = filesFor(work.kind)
-  if (changes.length !== paths.length || new Set(changes.map((c) => c.path)).size !== paths.length)
+  const delta = checkedDelta(t, work, git, changes, job.parentChanges)
+  if (
+    !changes.length ||
+    !delta.length ||
+    (!job.parentChanges && changes.length !== filesFor(work.kind).length)
+  )
     throw new Error('交付文件数量不符')
-  for (const { path, before, after } of changes) {
-    if (
-      !paths.includes(path) ||
-      !writable(git, path) ||
-      isDeepStrictEqual(before, after) ||
-      [before, after].some(
-        (c) =>
-          c !== null &&
-          (!['100644', '100755'].includes(c.mode) ||
-            typeof c.text !== 'string' ||
-            c.text.includes('\0') ||
-            Buffer.byteLength(c.text) > 65536),
-      )
-    ) {
-      throw new Error('补丁不符合已批准的文件范围')
-    }
-  }
 }
 function payload(
   job: DeliveryJob,

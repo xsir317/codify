@@ -48,20 +48,36 @@ export function unified(changes: Change[]) {
 }
 
 export function preview(changes: Change[]): PagePreview | null {
-  if (changes.length !== 1) return null
-  const { path, after } = changes[0]!
-  if (
-    path === 'activity/page/index.html' &&
-    after?.text.trim() === '<main><h1>冬日限时特惠</h1><button>查看库存</button></main>'
-  )
-    return { title: '冬日限时特惠', accent: false }
-  if (
-    path === 'activity/page/style.css' &&
-    after?.text.trim() ===
-      'button { color: white; background: #5046df; border: 0; border-radius: 8px; padding: 10px 16px; }'
-  )
-    return { title: '冬日活动', accent: true }
-  return null
+  if (!changes.length || new Set(changes.map((c) => c.path)).size !== changes.length) return null
+  const view: PagePreview = { title: '冬日活动', accent: false }
+  for (const { path, after } of changes) {
+    if (!after) return null
+    const text = after.text.trim()
+    if (path === 'activity/page/index.html') {
+      const match =
+        /^<main><h1>(冬日活动|冬日限时特惠)<\/h1><button>查看库存<\/button>(?:<p>(上次更新时间|上次获取库存) <time data-stock-time>--:--<\/time><\/p>)?<\/main>$/.exec(
+          text,
+        )
+      if (!match) return null
+      view.title = match[1]!
+      if (match[2]) view.timestampLabel = match[2]
+    } else if (path === 'activity/page/style.css') {
+      const [base, small, ...extra] = text.split('\n')
+      if (extra.length) return null
+      if (
+        base ===
+        'button { color: white; background: #5046df; border: 0; border-radius: 8px; padding: 10px 16px; }'
+      )
+        view.accent = true
+      else if (base !== 'button { color: #334155; }') return null
+      if (small) {
+        if (small !== '@media (max-width: 420px) { main { padding: 8px; } button { width: 100%; } }')
+          return null
+        view.compact = true
+      }
+    } else return null
+  }
+  return view
 }
 export function draft(
   task: Task,
@@ -86,13 +102,16 @@ export function draft(
     !result?.ok ||
     !result.patch ||
     result.patch.exitCode !== 0 ||
-    !result.patch.changes.length
+    !result.patch.changes.length ||
+    result.patch.incremental?.length === 0
   )
     return null
   const scope = reviewer ? diagnosisScope(viewer) : scopeFor(viewer, attempt.packet.work)
   if (!reviewer && viewer.actorId !== task.actorId) return null
   if (
-    !result.patch.changes.every((c) => readable(scope, c.path) && (reviewer || writable(scope, c.path)))
+    ![...result.patch.changes, ...(result.patch.incremental ?? [])].every(
+      (c) => readable(scope, c.path) && (reviewer || writable(scope, c.path)),
+    )
   )
     return null
   return result.patch

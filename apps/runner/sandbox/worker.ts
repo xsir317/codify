@@ -14,7 +14,8 @@ const work = JSON.parse(process.argv[2]!)
 if (
   process.getuid?.() !== 1000 ||
   canWrite('.') ||
-  (['diagnose', 'style', 'copy', 'price'].includes(work.kind) && canWrite('activity/stock.mjs')) ||
+  (['diagnose', 'style', 'copy', 'timestamp', 'label', 'compact', 'price'].includes(work.kind) &&
+    canWrite('activity/stock.mjs')) ||
   existsSync('/var/run/docker.sock') ||
   Object.values(networkInterfaces())
     .flat()
@@ -24,21 +25,34 @@ if (
 if (work.kind === 'diagnose') {
   if (canWrite('activity/page/style.css')) throw new Error('只读任务不得修改页面')
   console.log(JSON.stringify(diagnose(process.cwd())))
-} else if (work.kind === 'style') {
-  writeFileSync(
-    'activity/page/style.css',
-    'button { color: white; background: #5046df; border: 0; border-radius: 8px; padding: 10px 16px; }\n',
-  )
-} else if (work.kind === 'copy') {
+} else if (work.kind === 'style' || work.kind === 'compact') {
+  const file = 'activity/page/style.css'
+  const original = readFileSync(file, 'utf8')
+  const compact = '@media (max-width: 420px) { main { padding: 8px; } button { width: 100%; } }\n'
+  const styled =
+    'button { color: white; background: #5046df; border: 0; border-radius: 8px; padding: 10px 16px; }'
+  if (work.kind === 'style') writeFileSync(file, original.replace(/^button \{.*\}/, styled))
+  else if (!original.includes(compact)) writeFileSync(file, original + compact)
+} else if (['copy', 'timestamp', 'label'].includes(work.kind)) {
   const file = 'activity/page/index.html'
-  writeFileSync(file, readFileSync(file, 'utf8').replace('冬日活动', '冬日限时特惠'))
+  const original = readFileSync(file, 'utf8')
+  if (work.kind === 'copy') writeFileSync(file, original.replace('冬日活动', '冬日限时特惠'))
+  else if (work.kind === 'label') writeFileSync(file, original.replace('上次更新时间', '上次获取库存'))
+  else if (!original.includes('data-stock-time'))
+    writeFileSync(
+      file,
+      original.replace('</main>', '<p>上次更新时间 <time data-stock-time>--:--</time></p></main>'),
+    )
 } else if (work.kind === 'price') {
   if (canWrite('activity/page/index.html')) throw new Error('计价任务不得修改页面')
   writeFileSync('pricing/discount.mjs', 'export const discount = 0.75\n')
 } else if (work.kind === 'compat') {
   writeFileSync('activity/stock-label.mjs', 'export const label = response => response.available\n')
 } else if (['global', 'regional', 'poll', 'realtime', 'local', 'cache'].includes(work.kind)) {
-  if (work.kind !== 'regional') writeFileSync('activity/audience.json', '{"regions":["*"]}\n')
+  writeFileSync(
+    'activity/audience.json',
+    work.kind === 'regional' ? '{"regions":["NZ","PT"]}\n' : '{"regions":["*"]}\n',
+  )
   if (work.kind !== 'global') {
     const body =
       work.kind === 'cache'

@@ -1,3 +1,5 @@
+import type { ProjectMode } from './threads.ts'
+import type { Change } from './artifacts.ts'
 import type { KeyObject } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { digest, sign, validSignature, type Signed } from './sign.ts'
@@ -5,6 +7,9 @@ import { writable, readable, type GitScope } from './scope.ts'
 
 export interface Target {
   taskId: string
+  threadId?: string
+  chatProject?: ProjectMode
+  parentCandidate?: { id: string; digest: string }
   revisionId: string
   attemptId: string
   actorId: string
@@ -22,13 +27,23 @@ export const inventoryKinds = [
   'cache',
   'compat',
 ] as const
-export const workKinds = ['diagnose', 'style', 'copy', 'price', ...inventoryKinds] as const
+const pageKinds = ['style', 'copy', 'timestamp', 'label', 'compact'] as const
+export const workKinds = ['diagnose', ...pageKinds, 'price', ...inventoryKinds] as const
+export function workFamily(kind: Work['kind']) {
+  if (kind === 'price') return 'pricing'
+  if (kind === 'compat') return 'contract'
+  if (kind === 'diagnose') return 'diagnose'
+  return pageKinds.some((k) => k === kind) ? 'page' : 'inventory'
+}
 export type Work = { kind: (typeof workKinds)[number] }
 export function filesFor(kind: Work['kind']) {
   return {
     diagnose: ['activity/stock.mjs'],
     style: ['activity/page/style.css'],
     copy: ['activity/page/index.html'],
+    timestamp: ['activity/page/index.html'],
+    label: ['activity/page/index.html'],
+    compact: ['activity/page/style.css'],
     price: ['pricing/discount.mjs'],
     regional: ['activity/stock.mjs'],
     global: ['activity/audience.json'],
@@ -82,6 +97,76 @@ export type PermissionManifest = Signed<ReturnType<typeof permissions>>
 export interface Dispatch {
   work: Work
   manifest: PermissionManifest
+  parentChanges?: Change[]
+}
+
+function checkedFiles(changes: Change[], allowed: (path: string) => boolean) {
+  const byPath = new Map<string, Change>()
+  for (const c of changes) {
+    if (
+      !allowed(c.path) ||
+      byPath.has(c.path) ||
+      isDeepStrictEqual(c.before, c.after) ||
+      [c.before, c.after].some(
+        (f) =>
+          f !== null &&
+          (!['100644', '100755'].includes(f.mode) ||
+            typeof f.text !== 'string' ||
+            f.text.includes('\0') ||
+            Buffer.byteLength(f.text) > 65536),
+      )
+    )
+      throw new Error('补丁不符合已批准的文件范围')
+    byPath.set(c.path, c)
+  }
+  return byPath
+}
+export function validateParent(
+  target: Pick<Target, 'threadId' | 'parentCandidate'>,
+  work: Work,
+  scope: GitScope,
+  changes?: Change[],
+) {
+  const parent = target.parentCandidate
+  if (parent === undefined && changes === undefined) return
+  if (!target.threadId || !parent?.id || !changes?.length || digest(changes) !== parent.digest)
+    throw new Error('缺少匹配的父候选内容')
+  const allowed = workKinds
+    .filter((k) => work.kind === 'diagnose' || workFamily(k) === workFamily(work.kind))
+    .flatMap(filesFor)
+  checkedFiles(
+    changes,
+    (path) =>
+      allowed.includes(path) &&
+      (work.kind === 'diagnose' ? readable(scope, path) : writable(scope, path)),
+  )
+}
+// Recompute the delta from both cumulative patches. A path absent from one
+// side has its baseline content there, including null for a newly added file.
+export function checkedDelta(
+  target: Target,
+  work: Work,
+  scope: GitScope,
+  changes: Change[],
+  parent?: Change[],
+) {
+  validateParent(target, work, scope, parent)
+  const old = new Map(parent?.map((c) => [c.path, c]))
+  const next = checkedFiles(changes, (path) => writable(scope, path))
+  const paths = filesFor(work.kind)
+  if (parent && work.kind === 'regional') paths.push('activity/audience.json')
+  const delta: Change[] = []
+  for (const path of [...new Set([...old.keys(), ...next.keys()])].sort()) {
+    const a = old.get(path),
+      b = next.get(path)
+    if (a && b && !isDeepStrictEqual(a.before, b.before)) throw new Error('父候选与当前补丁基线冲突')
+    const before = a ? a.after : b!.before
+    const after = b ? b.after : a!.before
+    if (isDeepStrictEqual(before, after)) continue
+    if (!paths.includes(path)) throw new Error('未授权改动父候选')
+    delta.push({ path, before, after })
+  }
+  return delta
 }
 export function makeDispatch(
   target: Target,
@@ -90,8 +175,14 @@ export function makeDispatch(
   at: number,
   key: KeyObject,
   allowCreatePr = false,
+  parentChanges?: Change[],
 ): Dispatch {
-  return { work, manifest: sign('execute', permissions(target, work, scope, at, allowCreatePr), key) }
+  validateParent(target, work, scope, parentChanges)
+  return {
+    work,
+    manifest: sign('execute', permissions(target, work, scope, at, allowCreatePr), key),
+    ...(parentChanges ? { parentChanges: structuredClone(parentChanges) } : {}),
+  }
 }
 
 export function workspaceScope({
@@ -121,5 +212,6 @@ export function verifyDispatch(
     data.git.allowCreatePr,
   )
   if (!isDeepStrictEqual(required, data)) throw new Error('执行许可与任务不符')
+  validateParent(expected, packet.work, data.git, packet.parentChanges)
   return packet.manifest
 }

@@ -26,6 +26,9 @@ const duration = z.number().int().nonnegative()
 const fileContent = z
   .strictObject({ mode: z.enum(['100644', '100755']), text: z.string().max(65536) })
   .nullable()
+const changes = z
+  .array(z.strictObject({ path: z.string(), before: fileContent, after: fileContent }))
+  .max(100)
 const resultSchema = z.union([
   z.strictObject({
     ok: z.literal(true),
@@ -33,9 +36,8 @@ const resultSchema = z.union([
     elapsedMs: duration,
     diagnosis: z.null(),
     patch: z.strictObject({
-      changes: z
-        .array(z.strictObject({ path: z.string(), before: fileContent, after: fileContent }))
-        .max(100),
+      changes,
+      incremental: changes.optional(),
       impact: z
         .union([
           z.strictObject({ type: z.enum(['NONE', 'LOCAL']) }),

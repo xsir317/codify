@@ -7,7 +7,7 @@ import { inspectChanges } from './changes.ts'
 import type { Fixture } from '../../../packages/sample/src/fixture.ts'
 import { workspaceScope, type Dispatch } from '../../../packages/shared/src/dispatch.ts'
 import type { Step, RunResult, Failure } from '../../../packages/shared/src/model.ts'
-import { prepare } from './prepare.ts'
+import { prepareWorkspace } from './prepare.ts'
 import { verifyDiagnosis } from './diagnosis.ts'
 import { readPlain, collect } from './files.ts'
 import { attemptKey } from './ledger.ts'
@@ -52,7 +52,7 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
     }
     mkdirSync(dir, { mode: 0o700 })
     created = true
-    const baseline = prepare(job.repo, root, m.baseCommitSha, scope)
+    const { baseline, prior } = prepareWorkspace(job.repo, root, m.baseCommitSha, scope, job.packet)
     // The fresh tree contains only checked regular files and directories.
     // The parent and all siblings remain owned by the supervisor.
     for (const glob of scope.writableGlobs) {
@@ -90,8 +90,10 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
     const raw = JSON.parse(readPlain(output, m.sandbox.maxOutputBytes))
     failure = 'scope'
     const files = collect(root)
-    const inspection = inspectChanges(baseline, files, scope)
-    if (!inspection.safe) throw new Error('越界修改')
+    const delta = inspectChanges(prior, files, scope)
+    const inspection =
+      work.kind === 'diagnose' || prior === baseline ? delta : inspectChanges(baseline, files, scope)
+    if (!inspection.safe || !delta.safe) throw new Error('越界修改')
     failure = 'invalid'
     check()
     if (work.kind === 'diagnose') {
@@ -105,6 +107,7 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
         diagnosis: null,
         patch: {
           changes: inspection.changes,
+          ...(m.threadId ? { incremental: delta.changes } : {}),
           impact: extractImpact(files, inspection.changes),
           exitCode: raw.exitCode,
           untested: ['真实接口', '浏览器兼容性'],

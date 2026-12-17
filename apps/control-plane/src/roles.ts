@@ -1,4 +1,4 @@
-import { supports, workKinds, type Work } from '../../../packages/shared/src/dispatch.ts'
+import { workFamily, supports, workKinds, type Work } from '../../../packages/shared/src/dispatch.ts'
 import type { Project, Role } from '../../../packages/shared/src/model.ts'
 import { compileScope, type RepoGrant } from '../../../packages/shared/src/scope.ts'
 
@@ -62,7 +62,7 @@ export function scopeFor(role: Role, work: Work) {
         write: [
           work.kind === 'price'
             ? 'pricing/**'
-            : work.kind === 'style' || work.kind === 'copy'
+            : workFamily(work.kind) === 'page'
               ? 'activity/page/**'
               : 'activity/**',
         ],

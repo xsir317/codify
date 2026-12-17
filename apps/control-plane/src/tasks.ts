@@ -1,7 +1,15 @@
 import { createDraft } from './handoff-state.ts'
 import { allowedByReview } from './authority.ts'
+import { isDeepStrictEqual } from 'node:util'
 import { randomUUID, type KeyObject } from 'node:crypto'
-import { makeDispatch, filesFor, supports, type Target } from '../../../packages/shared/src/dispatch.ts'
+import {
+  makeDispatch,
+  checkedDelta,
+  validateParent,
+  workFamily,
+  supports,
+  type Target,
+} from '../../../packages/shared/src/dispatch.ts'
 import {
   progressLabels,
   terminal,
@@ -17,7 +25,6 @@ import {
   type Attempt,
   type RunResult,
 } from '../../../packages/shared/src/model.ts'
-import { writable } from '../../../packages/shared/src/scope.ts'
 import { assertMember, scopeFor, policyVersion } from './roles.ts'
 
 const paths: Partial<Record<TaskStatus, TaskStatus[]>> = {
@@ -30,7 +37,7 @@ const paths: Partial<Record<TaskStatus, TaskStatus[]>> = {
   QUEUED: ['DISPATCHED', 'REVIEWING'],
   DISPATCHED: ['RUNNING', 'QUEUED'],
   RUNNING: ['CHECKING'],
-  CHECKING: ['READY', 'PAUSED', 'WAITING_EVIDENCE'],
+  CHECKING: ['READY', 'PAUSED', 'WAITING_EVIDENCE', 'COMPLETED'],
   READY: ['DELIVERING', 'CHECKING'],
   DELIVERING: ['COMPLETED'],
 }
@@ -165,6 +172,16 @@ export function createTask(project: Project, role: Role, request: CreateRequest)
   return task
 }
 
+function chatBinding(task: Task) {
+  const chat = task.workflow.chat
+  if (!chat) return {}
+  const { threadId, parent } = chat
+  return {
+    threadId,
+    chatProject: chat.project,
+    ...(parent ? { parentCandidate: { id: parent.id, digest: parent.digest } } : {}),
+  }
+}
 export function requireCurrent(task: Task, project: Project, role: Role) {
   assertMember(project, role, task.actorId)
   const rev = current(task)
@@ -175,6 +192,9 @@ export function requireCurrent(task: Task, project: Project, role: Role) {
     rev.baseCommitSha !== project.baseCommitSha
   )
     throw new Error('主体、权限或基线已变化')
+  const parent = task.workflow.chat?.parent
+  const work = rev.access?.work
+  if (parent && work) validateParent(chatBinding(task), work, scopeFor(role, work), parent.changes)
 }
 export function dispatch(task: Task, project: Project, role: Role, key: KeyObject): Attempt {
   requireCurrent(task, project, role)
@@ -194,21 +214,13 @@ export function dispatch(task: Task, project: Project, role: Role, key: KeyObjec
       throw new Error('缺少有效方案评审')
   }
   const packet = makeDispatch(
-    {
-      taskId: task.id,
-      revisionId: rev.id,
-      attemptId: id,
-      actorId: role.actorId,
-      projectId: project.id,
-      runnerId: 'local',
-      baseCommitSha: rev.baseCommitSha,
-      policyVersion: rev.policyVersion,
-    },
+    targetFor(task, id),
     work,
     scopeFor(role, work),
     Date.now(),
     key,
     role.createPr === true,
+    task.workflow.chat?.parent?.changes,
   )
   const attempt: Attempt = {
     id,
@@ -269,13 +281,13 @@ export function report(task: Task, id: string, result: RunResult) {
   const { kind } = attempt.packet.work
   if (kind !== 'diagnose') {
     const patch = result.patch
-    const changes = patch?.changes
-    if (
-      !changes?.length ||
-      changes.some(
-        (c) => !writable(attempt.packet.manifest.git, c.path) || !filesFor(kind).includes(c.path),
-      )
-    ) {
+    const { manifest, work, parentChanges } = attempt.packet
+    try {
+      if (!patch || !patch.changes.length) throw new Error('缺少候选变更')
+      const delta = checkedDelta(manifest, work, manifest.git, patch.changes, parentChanges)
+      if ((manifest.threadId || patch.incremental) && !isDeepStrictEqual(delta, patch.incremental))
+        throw new Error('增量与累计补丁不符')
+    } catch {
       attempt.result = { ok: false, reason: 'scope', elapsedMs: result.elapsedMs, cleaned: true }
       transition(task, 'BLOCKED', '实际改动超出授权范围，原补丁已隔离', 'runner')
       return
@@ -285,11 +297,15 @@ export function report(task: Task, id: string, result: RunResult) {
       transition(task, 'FAILED', '隔离检查未通过，不交付改动', 'runner')
       return
     }
+    if (patch.incremental?.length === 0) {
+      transition(task, 'COMPLETED', '与父候选相比无实际变化，保留原版本', 'runner')
+      return
+    }
     const impact = patch.impact
     const expected =
       kind === 'compat'
         ? ['CONTRACT']
-        : ['price', 'style', 'copy'].includes(kind)
+        : kind === 'price' || workFamily(kind) === 'page'
           ? ['NONE']
           : ['LOCAL', 'READ']
     if (
@@ -309,12 +325,13 @@ export function report(task: Task, id: string, result: RunResult) {
   transition(task, 'DELIVERING', '正在整理获准展示的结论')
   transition(task, 'COMPLETED', '排障完成，项目文件未修改')
 }
-export function targetFor(task: Task): Target {
+export function targetFor(task: Task, attemptId = latest(task)!.id): Target {
   const rev = current(task)
   return {
     taskId: task.id,
     revisionId: rev.id,
-    attemptId: latest(task)!.id,
+    attemptId,
+    ...chatBinding(task),
     actorId: task.actorId,
     projectId: task.projectId,
     runnerId: 'local',
