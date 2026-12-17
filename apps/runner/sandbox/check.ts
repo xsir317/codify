@@ -5,6 +5,12 @@ import { pathToFileURL } from 'node:url'
 
 const work = JSON.parse(process.argv[2]!)
 const html = readFileSync('activity/page/index.html', 'utf8')
+const template = 'activity/page/index.template.html'
+if (existsSync(template)) {
+  const source = readFileSync(template, 'utf8')
+  assert.equal(source.split('{{stockButton}}').length, 2)
+  assert.equal(html, source.replace('{{stockButton}}', '<button>查看库存</button>'))
+}
 const style = readFileSync('activity/page/style.css', 'utf8')
 assert.match(html, /<button>查看库存<\/button>/)
 assert.match(html, /<h1>.+<\/h1>/)

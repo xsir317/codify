@@ -128,6 +128,30 @@ export function checkedFiles(changes: Change[], allowed: (path: string) => boole
   }
   return byPath
 }
+
+// The template is optional in the project, never an independent write target.
+// Both the original pair and the delivered pair must match the registered recipe.
+const templatePath = 'activity/page/index.template.html'
+const pagePath = 'activity/page/index.html'
+export function matchesTemplate(changes: Map<string, Change>) {
+  const template = changes.get(templatePath)
+  if (!template) return true
+  const page = changes.get(pagePath)
+  for (const key of ['before', 'after'] as const) {
+    const source = template[key]
+    const output = page?.[key]
+    if (
+      !source ||
+      !output ||
+      source.mode !== '100644' ||
+      output.mode !== '100644' ||
+      source.text.split('{{stockButton}}').length !== 2 ||
+      source.text.replace('{{stockButton}}', '<button>查看库存</button>') !== output.text
+    )
+      return false
+  }
+  return true
+}
 export function validateParent(
   target: Pick<Target, 'threadId' | 'parentCandidate'>,
   work: Work,
@@ -141,12 +165,14 @@ export function validateParent(
   const allowed = workKinds
     .filter((k) => work.kind === 'diagnose' || workFamily(k) === workFamily(work.kind))
     .flatMap(filesFor)
-  checkedFiles(
+  if (allowed.includes(pagePath)) allowed.push(templatePath)
+  const files = checkedFiles(
     changes,
     (path) =>
       allowed.includes(path) &&
       (work.kind === 'diagnose' ? readable(scope, path) : writable(scope, path)),
   )
+  if (!matchesTemplate(files)) throw new Error('父版模板与生成结果不一致')
 }
 // Recompute the delta from both cumulative patches. A path absent from one
 // side has its baseline content there, including null for a newly added file.
@@ -174,7 +200,11 @@ export function checkedDelta(
   }
   const old = new Map(parent?.map((c) => [c.path, c]))
   const next = checkedFiles(changes, (path) => writable(scope, path))
+  if (!matchesTemplate(next)) throw new Error('活动页模板与生成结果不一致')
+  if (old.has(templatePath) && !next.has(templatePath) && next.has(pagePath))
+    throw new Error('不能只改动模板生成的页面')
   const paths = filesFor(work.kind)
+  if (paths.includes(pagePath)) paths.push(templatePath)
   if (parent && work.kind === 'regional') paths.push('activity/audience.json')
   const delta: Change[] = []
   for (const path of [...new Set([...old.keys(), ...next.keys()])].sort()) {

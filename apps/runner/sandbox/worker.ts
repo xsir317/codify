@@ -36,7 +36,9 @@ if (work.kind === 'diagnose') {
   if (work.kind === 'style') writeFileSync(file, original.replace(/^button \{.*\}/, styled))
   else if (!original.includes(compact)) writeFileSync(file, original + compact)
 } else if (['copy', 'timestamp', 'label'].includes(work.kind)) {
-  const file = 'activity/page/index.html'
+  const page = 'activity/page/index.html'
+  const template = 'activity/page/index.template.html'
+  const file = existsSync(template) ? template : page
   const original = readFileSync(file, 'utf8')
   if (work.kind === 'copy') writeFileSync(file, original.replace('冬日活动', '冬日限时特惠'))
   else if (work.kind === 'label') writeFileSync(file, original.replace('上次更新时间', '上次获取库存'))
@@ -45,6 +47,10 @@ if (work.kind === 'diagnose') {
       file,
       original.replace('</main>', '<p>上次更新时间 <time data-stock-time>--:--</time></p></main>'),
     )
+  if (file === template) {
+    const source = readFileSync(template, 'utf8')
+    writeFileSync(page, source.replace('{{stockButton}}', '<button>查看库存</button>'))
+  }
 } else if (work.kind === 'dedupe') {
   writeFileSync(
     'activity/page/click.mjs',

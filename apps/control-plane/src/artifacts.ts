@@ -1,4 +1,4 @@
-import { filesFor, workFamily } from '../../../packages/shared/src/dispatch.ts'
+import { filesFor, matchesTemplate, workFamily } from '../../../packages/shared/src/dispatch.ts'
 import { safePath, readable, writable } from '../../../packages/shared/src/scope.ts'
 import type { Change, Patch, PagePreview } from '../../../packages/shared/src/artifacts.ts'
 import type { Role, Task } from '../../../packages/shared/src/model.ts'
@@ -50,9 +50,11 @@ export function unified(changes: Change[]) {
 
 export function preview(changes: Change[]): PagePreview | null {
   if (!changes.length || new Set(changes.map((c) => c.path)).size !== changes.length) return null
+  if (!matchesTemplate(new Map(changes.map((c) => [c.path, c])))) return null
   const view: PagePreview = { title: '冬日活动', accent: false }
   for (const { path, after } of changes) {
     if (!after) return null
+    if (path === 'activity/page/index.template.html') continue
     const text = after.text.trim()
     if (path === 'activity/page/index.html') {
       const match =

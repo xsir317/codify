@@ -46,7 +46,8 @@ export const initialSetup: ProjectSetupState = {
         image: setupImages[0],
         initialize: setupInitializers[0],
         test: setupTests[0],
-        guide: '活动页直接维护 HTML，库存逻辑单独验证。页面改动需要检查按钮交互和小屏显示。',
+        guide:
+          '活动页如有 index.template.html，修改模板并重新生成页面，否则直接维护 HTML。页面改动需要检查按钮交互和小屏显示。',
         brand: false,
       },
     },
