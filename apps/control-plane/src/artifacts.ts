@@ -1,4 +1,5 @@
 import { filesFor, matchesTemplate, workFamily } from '../../../packages/shared/src/dispatch.ts'
+import { parseSamplePage } from '../../../packages/shared/src/opencode-page.ts'
 import { safePath, readable, writable } from '../../../packages/shared/src/scope.ts'
 import type { Change, Patch, PagePreview } from '../../../packages/shared/src/artifacts.ts'
 import type { Role, Task } from '../../../packages/shared/src/model.ts'
@@ -57,13 +58,9 @@ export function preview(changes: Change[]): PagePreview | null {
     if (path === 'activity/page/index.template.html') continue
     const text = after.text.trim()
     if (path === 'activity/page/index.html') {
-      const match =
-        /^<main><h1>(冬日活动|冬日限时特惠)<\/h1><button>查看库存<\/button>(?:<p>(上次更新时间|上次获取库存) <time data-stock-time>--:--<\/time><\/p>)?<\/main>$/.exec(
-          text,
-        )
-      if (!match) return null
-      view.title = match[1]!
-      if (match[2]) view.timestampLabel = match[2]
+      const page = parseSamplePage(text)
+      if (!page) return null
+      Object.assign(view, page)
     } else if (path === 'activity/page/style.css') {
       const [base, small, ...extra] = text.split('\n')
       if (extra.length) return null

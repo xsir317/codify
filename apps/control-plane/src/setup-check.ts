@@ -1,4 +1,5 @@
 import type { Project, Task } from '../../../packages/shared/src/model.ts'
+import { parseSamplePage } from '../../../packages/shared/src/opencode-page.ts'
 import type { Patch } from '../../../packages/shared/src/artifacts.ts'
 import { activeSetup, type SetupConfig } from '../../../packages/shared/src/project-setup.ts'
 import { digest } from '../../../packages/shared/src/sign.ts'
@@ -14,10 +15,7 @@ export function checkSetupPatch(config: SetupConfig, patch: Patch): string | und
     if (!after) continue
     if (/^(?:<{7}|>{7}|={7})(?: |$)/m.test(after.text)) return '检查发现未处理的冲突标记。'
     if (!config.test.endsWith(':ci')) continue
-    if (
-      path === 'activity/page/index.html' &&
-      (!/<button>查看库存<\/button>/.test(after.text) || !/<h1>.+<\/h1>/.test(after.text))
-    )
+    if (path === 'activity/page/index.html' && !parseSamplePage(after.text.trim()))
       return '页面检查失败，请核对标题和库存按钮。'
     if (path.endsWith('.json')) {
       try {

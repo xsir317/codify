@@ -34,6 +34,7 @@ export interface Patch {
 }
 export interface PagePreview {
   title: string
+  buttonLabel?: string
   accent: boolean
   timestampLabel?: string
   compact?: boolean
