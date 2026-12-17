@@ -33,6 +33,11 @@ export type Reply =
   | { type: 'dispatch'; target: Target; packet: Dispatch }
   | { type: 'start'; until: number }
 
+// An independent request from the control plane over the same paired socket.
+// It never supplies a repository path, credentials, branch name or SHA.
+export type MainQuery = { type: 'main:query'; projectId: string }
+export type MainAnswer = { type: 'main:answer'; projectId: string; sha: string | null }
+
 export interface Envelope<T> {
   version: 1
   sessionId: string

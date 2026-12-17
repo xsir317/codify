@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -21,42 +21,24 @@ import { inspectChanges } from './changes.ts'
 import { beginOnce, attemptKey } from './ledger.ts'
 import type { Runner } from './run.ts'
 import type { Link } from './channel.ts'
-
-// Only the runner owns this local, bare sample remote. Neither the sandbox
-// nor a request supplies a destination, credentials, refspec or Git command.
-export function sampleRemote(runner: Runner) {
-  return join(runner.state, 'sample-' + digest(runner.projectId) + '.git')
-}
-function initializeRemote(runner: Runner) {
-  const remote = sampleRemote(runner)
-  if (!existsSync(remote)) {
-    const stage = mkdtempSync(join(runner.state, 'initialize-'))
-    try {
-      git(stage, ['init', '--bare', '--initial-branch=main', '--object-format=sha1', '--template='])
-      git(stage, [
-        'fetch',
-        '--no-tags',
-        '--no-write-fetch-head',
-        runner.repo,
-        runner.fixture.head + ':refs/heads/main',
-      ])
-      renameSync(stage, remote)
-    } finally {
-      rmSync(stage, { recursive: true, force: true })
-    }
-  }
-  return remote
-}
+import {
+  baselineRepository,
+  initializeRemote,
+  readMain,
+  requireSampleTarget,
+  sampleRemote,
+} from './sample-remote.ts'
+export { sampleRemote }
 
 // Build only from trusted objects. No checkout, checkout filters, worktree
 // hooks, Git metadata or commits from the working Agent are reused.
-function rebuild(runner: Runner, dir: string, job: DeliveryJob) {
+function rebuild(repo: string, dir: string, job: DeliveryJob) {
   const { spec, changes } = job
   const base = spec.target.baseCommitSha
   const all = compileScope({ read: ['**'], write: [], history: true }, { read: ['**'], write: [] })
-  const baseline = readBaseline(runner.repo, base, all)
+  const baseline = readBaseline(repo, base, all)
   git(dir, ['init', '--object-format=sha1', '--template='])
-  git(dir, ['fetch', '--no-tags', '--no-write-fetch-head', runner.repo, base])
+  git(dir, ['fetch', '--no-tags', '--no-write-fetch-head', repo, base])
   git(dir, ['read-tree', base])
   for (const { path, before, after } of changes) {
     const file = baseline.find((f) => f.path === path)
@@ -86,12 +68,11 @@ export function prepareLocal(runner: Runner, input: DeliveryJob) {
   checkJob(job)
   const { spec } = job
   validateScope(workspaceScope(spec.git))
-  if (spec.target.projectId !== runner.projectId || spec.target.baseCommitSha !== runner.fixture.head)
-    throw new Error('不是当前项目基线')
+  const repo = baselineRepository(runner, spec.target)
   const dir = mkdtempSync(join(tmpdir(), 'codify-stage-'))
   const close = () => rmSync(dir, { recursive: true, force: true })
   try {
-    const commit = rebuild(runner, dir, job)
+    const commit = rebuild(repo, dir, job)
     const remote = initializeRemote(runner)
     const { ref, prs, receipt, record, inspect } = localFacts(runner, spec, commit)
     function apply(step: DeliveryStep, token: unknown, link: Pick<Link, 'online' | 'publicKey'>) {
@@ -130,12 +111,8 @@ export function prepareLocal(runner: Runner, input: DeliveryJob) {
   }
 }
 export function localFacts(runner: Runner, spec: DeliverySpec, commit: string) {
-  if (
-    spec.target.projectId !== runner.projectId ||
-    spec.target.baseCommitSha !== runner.fixture.head ||
-    spec.git.targetBranch !== featureBranch(spec.target)
-  )
-    throw new Error('核对目标不符')
+  requireSampleTarget(runner, spec.target)
+  if (spec.git.targetBranch !== featureBranch(spec.target)) throw new Error('核对目标不符')
   attemptKey(spec.deliveryId)
   attemptKey(spec.target.taskId)
   attemptKey(spec.target.revisionId)
@@ -157,7 +134,7 @@ export function localFacts(runner: Runner, spec: DeliverySpec, commit: string) {
   }
   function inspect(step: DeliveryStep): Finding {
     try {
-      const head = textGit(remote, 'rev-parse', 'refs/heads/main')
+      const head = readMain(remote)
       const entry = textGit(remote, 'for-each-ref', '--format=%(objectname) %(refname)', ref)
       const matches = entry === commit + ' ' + ref
       if (step === 'PR' && existsSync(receipt)) {

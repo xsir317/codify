@@ -11,6 +11,7 @@ import { verifyDispatch, workspaceScope } from '../../../packages/shared/src/dis
 import { beginOnce } from './ledger.ts'
 import type { Link } from './channel.ts'
 import { validateScope } from './prepare.ts'
+import { baselineRepository } from './sample-remote.ts'
 import { runSandbox } from './sandbox.ts'
 
 export interface Runner {
@@ -52,11 +53,12 @@ export async function runNext(runner: Runner, link: Link) {
   function verify() {
     const manifest = verifyDispatch(
       packet,
-      { ...target, runnerId: 'local', projectId: runner.projectId, baseCommitSha: runner.fixture.head },
+      { ...target, runnerId: 'local', projectId: runner.projectId },
       Date.now(),
       link.publicKey,
     )
     validateScope(workspaceScope(manifest.git))
+    return baselineRepository(runner, manifest)
   }
   try {
     verify()
@@ -66,7 +68,7 @@ export async function runNext(runner: Runner, link: Link) {
   }
   const answer = await link.send({ type: 'accept', target })
   if (answer.type !== 'start' || answer.until <= Date.now()) return false
-  verify()
+  const repo = verify()
   if (!beginOnce(runner.state, target.attemptId)) {
     await link.send({ type: 'decline', target })
     return false
@@ -103,6 +105,7 @@ export async function runNext(runner: Runner, link: Link) {
   }, 500)
   const result = await runSandbox({
     ...runner,
+    repo,
     packet,
     until,
     signal: stop.signal,

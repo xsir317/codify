@@ -16,6 +16,8 @@ import { WebSocketServer, WebSocket } from 'ws'
 import {
   checkEnvelope,
   type Envelope,
+  type MainAnswer,
+  type MainQuery,
   type NodeAction,
   type Reply,
 } from '../../../packages/shared/src/protocol.ts'
@@ -61,6 +63,40 @@ export function credentials(state: string, pair: string, host = 'control') {
   return { privateKey, token, key: readFileSync(keyPath), cert: readFileSync(certPath) }
 }
 
+function mainQueries(socket: WebSocket, sessionId: string) {
+  const waiting = new Map<string, (answer?: MainAnswer) => void>()
+  socket.once('close', () => {
+    for (const finish of waiting.values()) finish()
+  })
+  function resolveMain(projectId: string) {
+    return new Promise<string>((resolve, reject) => {
+      const id = randomUUID()
+      const request: Envelope<MainQuery> = {
+        version: 1,
+        id,
+        sessionId,
+        sentAt: Date.now(),
+        data: { type: 'main:query', projectId },
+      }
+      function finish(answer?: MainAnswer) {
+        clearTimeout(timeout)
+        waiting.delete(id)
+        if (
+          answer?.projectId === projectId &&
+          typeof answer.sha === 'string' &&
+          /^[0-9a-f]{40}$/.test(answer.sha)
+        )
+          resolve(answer.sha)
+        else reject(new Error('无法核实主干提交'))
+      }
+      const timeout = setTimeout(finish, 3000)
+      waiting.set(id, finish)
+      socket.send(JSON.stringify(request))
+    })
+  }
+  return { socket, resolveMain, waiting }
+}
+
 export async function openChannel(
   keys: ReturnType<typeof credentials>,
   handle: (action: NodeAction) => Promise<Reply>,
@@ -68,7 +104,7 @@ export async function openChannel(
 ) {
   const server = createServer({ cert: keys.cert, key: keys.key })
   const auth = Buffer.from('Bearer ' + keys.token)
-  let current: WebSocket | undefined
+  let current: ReturnType<typeof mainQueries> | undefined
   const ws = new WebSocketServer({
     server,
     path: '/ws/runner',
@@ -86,8 +122,9 @@ export async function openChannel(
     },
   })
   ws.on('connection', (socket) => {
-    current = socket
     const sessionId = randomUUID()
+    const queries = mainQueries(socket, sessionId)
+    current = queries
     const cache = new Map<string, string>()
     let pending = Promise.resolve()
     let lastSeen = Date.now()
@@ -101,14 +138,23 @@ export async function openChannel(
     socket.on('error', () => socket.terminate())
     socket.on('close', () => {
       clearInterval(heartbeat)
-      if (current === socket) current = undefined
+      if (current === queries) current = undefined
     })
     socket.send(JSON.stringify({ sessionId }))
-    socket.on('message', (raw) => {
-      pending = pending
-        .then(async () => {
-          if (current !== socket || socket.readyState !== WebSocket.OPEN) return
-          const request = JSON.parse(raw.toString()) as Envelope<NodeAction>
+    socket.on('message', async (raw) => {
+      try {
+        if (current !== queries || socket.readyState !== WebSocket.OPEN) return
+        const request = JSON.parse(raw.toString()) as Envelope<NodeAction | MainAnswer>
+        const action = request.data
+        // An HTTP transaction can hold a lock needed by a pending node action.
+        // Resolve its read-only query independently of that serial queue.
+        if (action.type === 'main:answer') {
+          checkEnvelope(request, sessionId, Date.now())
+          queries.waiting.get(request.id)?.(action)
+          return
+        }
+        pending = pending.then(async () => {
+          if (current !== queries || socket.readyState !== WebSocket.OPEN) return
           checkEnvelope(request, sessionId, Date.now())
           const id = request.id
           const previous = cache.get(id)
@@ -116,22 +162,29 @@ export async function openChannel(
             socket.send(previous)
             return
           }
-          const data = await handle(request.data)
+          const data = await handle(action)
           const reply = JSON.stringify({ version: 1, id, sessionId, sentAt: Date.now(), data })
           cache.set(id, reply)
           if (cache.size > 128) cache.delete(cache.keys().next().value!)
           if (socket.readyState === WebSocket.OPEN) socket.send(reply)
         })
-        .catch(() => socket.close(1008, 'invalid request'))
+        await pending
+      } catch {
+        socket.close(1008, 'invalid request')
+      }
     })
   })
   server.listen(port)
   await once(server, 'listening')
   return {
-    online: () => current?.readyState === WebSocket.OPEN,
+    online: () => current?.socket.readyState === WebSocket.OPEN,
+    resolveMain: async (projectId: string) => {
+      if (current?.socket.readyState !== WebSocket.OPEN) throw new Error('执行节点已离线')
+      return current.resolveMain(projectId)
+    },
     port: (server.address() as { port: number }).port,
     close: async () => {
-      current?.terminate()
+      current?.socket.terminate()
       ws.close()
       await new Promise<void>((resolve) => server.close(() => resolve()))
     },

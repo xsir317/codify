@@ -32,3 +32,38 @@ test('反向 WSS 核实服务端和节点，单会话收发。密钥与时间戳
   assert.throws(() => checkEnvelope(env, 'stale', 1000))
   assert.throws(() => checkEnvelope(env, 'new', 21000))
 })
+
+test('仅通过当前配对的 Runner 查询主干，往返与普通派单互不混用，离线或无效结果不能复用上次提交', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'codify-query-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const pair = join(root, 'pair')
+  mkdirSync(pair)
+  const server = await openChannel(
+    credentials(root, pair, 'localhost'),
+    async () => ({ type: 'idle' }),
+    0,
+  )
+  t.after(() => server.close())
+  const project = 'sample'
+  await assert.rejects(server.resolveMain(project))
+  let head = 'a'.repeat(40)
+  const url = 'wss://localhost:' + server.port + '/ws/runner'
+  const link = await connectNode(url, pair, (id) => {
+    if (id !== project) throw new Error('未知项目')
+    return head
+  })
+  t.after(() => link.close())
+  const first = await Promise.all([
+    server.resolveMain(project),
+    assert.rejects(server.resolveMain('other')),
+    link.send({ type: 'next' }),
+  ])
+  assert.equal(first[0], head)
+  assert.deepEqual(first[2], { type: 'idle' })
+  head = 'main'
+  await assert.rejects(server.resolveMain(project))
+  head = 'b'.repeat(40)
+  assert.equal(await server.resolveMain(project), head)
+  await link.close()
+  await assert.rejects(server.resolveMain(project))
+})

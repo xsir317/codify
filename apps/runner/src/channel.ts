@@ -6,13 +6,19 @@ import WebSocket from 'ws'
 import {
   checkEnvelope,
   type Envelope,
+  type MainAnswer,
+  type MainQuery,
   type NodeAction,
   type Reply,
 } from '../../../packages/shared/src/protocol.ts'
 
 export type Link = Awaited<ReturnType<typeof connectNode>>
 
-export async function connectNode(url: string, pair: string) {
+export async function connectNode(
+  url: string,
+  pair: string,
+  resolveMain?: (projectId: string) => string,
+) {
   if (!url.startsWith('wss://')) throw new Error('需要 WSS 通道')
   const read = (name: string) => readFileSync(join(pair, name))
   const publicKey = createPublicKey(read('control.pub'))
@@ -49,8 +55,26 @@ export async function connectNode(url: string, pair: string) {
 
   socket.on('message', (raw) => {
     try {
-      const reply = JSON.parse(raw.toString()) as Envelope<Reply>
+      const reply = JSON.parse(raw.toString()) as Envelope<Reply | MainQuery>
       checkEnvelope(reply, sessionId, Date.now())
+      if (reply.data.type === 'main:query') {
+        const { projectId } = reply.data
+        let sha = null
+        try {
+          sha = resolveMain?.(projectId) ?? null
+        } catch {
+          // A missing ref or unreadable remote is never replaced with the fixture.
+        }
+        const answer: Envelope<MainAnswer> = {
+          version: 1,
+          sessionId,
+          id: reply.id,
+          sentAt: Date.now(),
+          data: { type: 'main:answer', projectId, sha },
+        }
+        socket.send(JSON.stringify(answer))
+        return
+      }
       pending.get(reply.id)?.resolve(reply.data)
       pending.delete(reply.id)
     } catch {
