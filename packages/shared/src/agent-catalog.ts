@@ -326,6 +326,12 @@ export function agentOptions(
   )
     throw new Error('当前模型不能使用所选强度。')
   const changed = bound && (!previous || (previous.id === model.id && original !== priorEffort))
+  // The registry returns a snapshot. Keep starter prompts out of conversation history.
+  if (bound && probe.workbench) {
+    delete probe.workbench.examples
+    delete probe.workbench.welcome
+    delete probe.workbench.placeholder
+  }
   return {
     settingsVersion: settings.version,
     engine,

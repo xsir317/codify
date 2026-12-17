@@ -1,10 +1,37 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { editorDelivery, answerLabel, usageLabel } from '../apps/web/src/agent-editor.ts'
+import {
+  currentAgent,
+  draftRecipient,
+  editorDelivery,
+  answerLabel,
+  usageLabel,
+} from '../apps/web/src/agent-editor.ts'
 import { probeAgent, type AgentOptions } from '../packages/shared/src/agent-catalog.ts'
 
 const external = { destination: 'qianmian', online: true }
 const real = { settingsVersion: 7, external, workbench: probeAgent('opencode').workbench }
+
+test('ADP-15 编辑时按本轮回执选择停止入口，交接给执行机后不能继续向工作 AI 发指令', () => {
+  const agent = { modelId: 'sample', requestId: 'id', status: 'running' as const }
+  const edit = { runId: 'task', agent: { ...agent, isActive: true } }
+  assert.equal(currentAgent({ turns: [edit] })?.requestId, 'id')
+  assert.equal(currentAgent({ turns: [{ ...edit, agent: { ...agent, isActive: false } }] }), undefined)
+  assert.equal(
+    currentAgent({ turns: [{ ...edit, agent: { ...edit.agent, status: 'completed' } }] }),
+    undefined,
+  )
+  assert.equal(currentAgent({ turns: [{ agent }] }), agent)
+  assert.equal(currentAgent({ turns: [{ runId: 'task', agent }] }), undefined)
+})
+
+test('ADP-15 只有附件的草稿也保留原接收方，清空后才跟随项目切换', () => {
+  const original = draftRecipient(undefined, '', '', 1)
+  assert.equal(original, '')
+  assert.equal(draftRecipient(original, 'provider', ' ', 1), '')
+  assert.equal(editorDelivery(real, 'activity', original).confirm, true)
+  assert.equal(draftRecipient(original, 'provider', ' ', 0), undefined)
+})
 
 test('ADP-09 工作台只对真实引擎提交用户看到的配置版本，模拟请求不变', () => {
   const local = editorDelivery({ settingsVersion: 1 }, 'activity')

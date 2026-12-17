@@ -24,14 +24,20 @@ import { Share, PatchPanel } from './patch.tsx'
 import { Versions, VersionDialog, type Inspect } from './versions.tsx'
 import { Environment, NextStep, Receipt, useRelease } from './releases.tsx'
 import type { ReleaseRecord } from '../../../packages/shared/src/releases.ts'
-import { answerLabel, draftAfterAction, editorDelivery, retryId } from './agent-editor.ts'
+import {
+  answerLabel,
+  draftAfterAction,
+  editorDelivery,
+  retryId,
+  currentAgent,
+  draftRecipient,
+} from './agent-editor.ts'
 import { AgentControls, DraftMaterials, useAgentInput } from './agent-composer.tsx'
 import {
   AgentActivity,
   AgentDuringRun,
   AgentDetails,
   AgentFiles,
-  currentAgent,
   type AgentAction,
 } from './agent-feedback.tsx'
 import { Mark, Status, Modal, date, message, request } from './ui.tsx'
@@ -269,9 +275,10 @@ export function Chat({ id, me, open }: ChatProps) {
     working?.status === 'running' && (capabilities?.steer || (capabilities?.queue && !working.queued))
   const sendBlocked = materials.blocked || !!delivery.reason || delivery.confirm
   useEffect(() => {
-    if (!text.trim()) setDraftFor(undefined)
-    else if (draftFor === undefined) setDraftFor(delivery.destination)
-  }, [text, draftFor, delivery.destination])
+    setDraftFor((previous) =>
+      draftRecipient(previous, delivery.destination, text, materials.files.length),
+    )
+  }, [text, materials.files.length, delivery.destination])
   const closed = thread?.status === 'CLOSED'
   const expired = !closed && thread?.session?.status === 'EXPIRED'
   const candidate = thread?.integrated ? undefined : thread?.candidates.at(-1)
@@ -461,9 +468,7 @@ export function Chat({ id, me, open }: ChatProps) {
           <h1>新开关联对话</h1>
           <p className="subtext">
             请重新说明需求。发送首条消息后，系统会创建新任务，重新核对权限、基线和原有限制。
-            {workbench?.freshMain &&
-              snapshot.session?.status === 'EXPIRED' &&
-              '开发将从最新的 main 开始。'}
+            {snapshot.session?.status === 'EXPIRED' && '关联开发需从最新的 main 开始。'}
           </p>
         </div>
       ) : !thread ? (
@@ -688,7 +693,7 @@ export function Chat({ id, me, open }: ChatProps) {
               此工作会话已过期
             </h3>
             <p>
-              你仍可查看历史记录。需要继续开发时，请新开对话，重新说明需求。新任务会从最新的 main
+              你仍可查看历史记录。需要继续开发时，请新开对话，重新说明需求。关联开发需从最新的 main
               开始，未合并的改动不会自动带入。
             </p>
             <div className="actions">

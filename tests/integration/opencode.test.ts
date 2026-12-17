@@ -154,6 +154,7 @@ test('ADP-12 明确停止未改动的原会话可继续，拒绝迟到结果和�
   await finish(await claim())
   await send('把按钮改成查询库存')
   const edit = await claim()
+  assert.equal((await read()).turns.at(-1)?.agent?.isActive, true)
   await stop(edit)
   assert.equal(await worker.valid(edit, 'editing'), false)
   const cancelled = {
@@ -166,6 +167,7 @@ test('ADP-12 明确停止未改动的原会话可继续，拒绝迟到结果和�
   await finish(edit, edit.page.replace('查看库存', '查询库存'))
   const view = await read()
   assert.equal(view.turns.at(-1)?.agent?.status, 'cancelled')
+  assert.equal(view.turns.at(-1)?.agent?.isActive, false)
   assert.equal(view.candidates.length, 0)
   assert.equal(view.session?.status, 'ACTIVE')
   assert.ok(!JSON.stringify(view).includes(native))
@@ -201,6 +203,9 @@ test('ADP-09 真实边界复用原生会话，签名后只核验实际代码，�
   assert.equal(await run(), false)
   const v1 = a.page.replace('冬日活动', '暖冬特惠')
   await finish(a, v1)
+  const handoff = (await read()).turns.at(-1)!.agent!
+  assert.equal(handoff.status, 'running')
+  assert.equal(handoff.isActive, false)
   await run()
   const ready = await read()
   const task = await get(ready.runs[0]!.id)

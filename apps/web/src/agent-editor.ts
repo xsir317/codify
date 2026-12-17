@@ -1,6 +1,6 @@
 import type { AgentChoice, AgentOptions } from '../../../packages/shared/src/agent-catalog.ts'
 import type { AgentTurnView } from '../../../packages/shared/src/agent.ts'
-import type { ProjectMode } from '../../../packages/shared/src/threads.ts'
+import type { ProjectMode, ThreadTurn } from '../../../packages/shared/src/threads.ts'
 import { workbenchIssue } from '../../../packages/shared/src/agent-workbench.ts'
 import {
   agentFileAccept,
@@ -75,6 +75,22 @@ export type AgentOperation =
 export function draftAfterAction(action: AgentOperation['action'], draft: string, queued?: string) {
   if (action === 'steer' || action === 'queue') return ''
   return action === 'answer' ? draft : draft || queued || ''
+}
+
+export function currentAgent(thread?: { turns: Pick<ThreadTurn, 'agent' | 'runId'>[] }) {
+  return thread?.turns.findLast(
+    ({ agent, runId }) =>
+      (agent?.status === 'waiting' || agent?.status === 'running') && (agent.isActive ?? !runId),
+  )?.agent
+}
+
+export function draftRecipient(
+  original: string | undefined,
+  destination: string,
+  text: string,
+  fileCount: number,
+) {
+  return text.trim() || fileCount ? (original ?? destination) : undefined
 }
 
 // A new chat can sit open while the project changes its destination.

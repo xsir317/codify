@@ -12,17 +12,10 @@ import {
 import type { AgentOptions } from '../../../packages/shared/src/agent-catalog.ts'
 import type { AgentTurnView } from '../../../packages/shared/src/agent.ts'
 import type { AgentFile } from '../../../packages/shared/src/agent-files.ts'
-import type { ThreadView } from '../../../packages/shared/src/threads.ts'
 import { usageLabel, type AgentOperation } from './agent-editor.ts'
 import { Modal } from './ui.tsx'
 
 export type AgentAction = (agent: AgentTurnView, operation: AgentOperation) => void
-
-export function currentAgent(thread?: ThreadView) {
-  return thread?.turns.findLast(
-    (turn) => !turn.runId && (turn.agent?.status === 'waiting' || turn.agent?.status === 'running'),
-  )?.agent
-}
 
 export function AgentFiles({ files }: { files: AgentFile[] }) {
   return (

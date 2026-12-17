@@ -2,6 +2,8 @@ import type { AgentFile } from './agent-files.ts'
 
 export type AgentStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled'
 export interface AgentTurnView {
+  // A task can remain running while its agent has already handed off to the runner.
+  isActive?: boolean
   external?: boolean
   transport?: string
   fallback?: boolean
