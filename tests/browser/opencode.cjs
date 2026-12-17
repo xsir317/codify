@@ -1,4 +1,4 @@
-// Opt-in. Sends four synthetic messages to the real provider and leaves
+// Opt-in. Sends four synthetic messages (five with comparison) to the real provider and leaves
 // the deliberately separate local demo configured for further inspection.
 const assert = require('node:assert/strict')
 const { randomInt } = require('node:crypto')
@@ -8,12 +8,14 @@ const { join } = require('node:path')
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 const baseURL = process.env.CODIFY_URL
+const compare = process.env.CODIFY_COMPARE_ADAPTERS === '1'
+const routes = ['auto', 'cli', 'acp', 'cli', 'auto']
 const output = process.env.CODIFY_SCREENSHOTS || join(tmpdir(), 'codify-browser')
 const model = 'qianmian/kimi-k3.1-pro'
 const endpoint = '/api/admin/projects/order-center/agent-settings'
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 
-async function selectEngine(browser) {
+async function selectEngine(browser, route) {
   const admin = await browser.newPage({ baseURL })
   try {
     assert.ok((await admin.request.post('/api/session', { data: { actorId: 'alice' } })).ok())
@@ -27,7 +29,10 @@ async function selectEngine(browser) {
     assert.ok((await info.innerText()).includes(model), '请核对真实模型')
     assert.ok((await info.innerText()).includes('本机桥接已连接'), '请先启动本机 OpenCode 桥接')
     assert.equal(await panel.getByLabel('默认模型', { exact: true }).inputValue(), model)
-    if (changed) {
+    const transport = panel.getByLabel('接入方式', { exact: true })
+    const switchRoute = route && (await transport.inputValue()) !== route
+    if (switchRoute) await transport.selectOption(route)
+    if (changed || switchRoute) {
       const result = admin.waitForResponse(
         (r) => r.url().endsWith(endpoint) && r.request().method() === 'POST',
       )
@@ -75,6 +80,13 @@ async function verify(browser) {
     return result.json()
   }
   async function send(text) {
+    const route = routes[requests.size]
+    if (compare && threadId) {
+      await selectEngine(browser, route)
+      await page.reload()
+      await page.locator('.external-destination').waitFor()
+      assert.equal((await thread()).agent.external.transport, route)
+    }
     await input.fill(text)
     const path = threadId ? '/api/threads/' + threadId + '/messages' : '/api/threads'
     const sent = page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === 'POST')
@@ -83,7 +95,10 @@ async function verify(browser) {
     const accepted = await res.json()
     assert.ok(res.ok(), accepted.message)
     assert.ok(res.request().postDataJSON().settingsVersion)
-    if (!threadId) threadId = accepted.id
+    if (!threadId) {
+      threadId = accepted.id
+      console.log('本机合成案例', baseURL + '/#thread/' + threadId)
+    }
     assert.equal(accepted.id, threadId)
     await page.waitForURL('**/#thread/' + threadId)
     const next = accepted.turns.at(-1)
@@ -106,7 +121,16 @@ async function verify(browser) {
     assert.equal(last.agent.status, 'completed', last.agent.notice || last.answer.slice(0, 120))
     assert.equal(state.agent.engine, 'opencode')
     assert.ok(!JSON.stringify(state).includes('ses_'), '不应在普通成员界面返回原生 Session ID')
-    console.log('真实请求', requests.size, '完成，候选数', state.candidates.length)
+    if (compare) {
+      const expected = route === 'auto' ? 'acp' : route
+      assert.equal(last.agent.transport, expected)
+      assert.ok(!last.agent.fallback)
+      assert.equal(last.agent.actualModelId, model)
+      const record = page.locator('.agent-details').last()
+      await record.locator('summary').click()
+      await record.getByText('实际接入 ' + expected.toUpperCase(), { exact: true }).waitFor()
+    }
+    console.log('真实请求', requests.size, last.agent.transport, '完成，候选数', state.candidates.length)
     return state
   }
   const marker = '青松' + randomInt(1000, 10000)
@@ -171,6 +195,15 @@ async function verify(browser) {
   await deploy(2, '查询库存')
   assert.equal((await thread()).turns.filter((t) => t.agent).length, 4)
   assert.equal(requests.size, 4)
+  if (compare) {
+    const final = await send('请只回复我最开始告诉你的活动临时代号，不要改动任何内容。')
+    assert.ok(final.turns.at(-1).answer.includes(marker))
+    assert.equal(final.candidates.length, 2)
+    assert.deepEqual(
+      final.turns.filter((t) => t.agent).map((t) => t.agent.transport),
+      ['acp', 'cli', 'acp', 'cli', 'acp'],
+    )
+  }
   await page.reload()
   await progress(2, '测试中')
   await shot('tested-v2')
@@ -184,7 +217,7 @@ async function verify(browser) {
 async function main() {
   assert.ok(
     /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(baseURL ?? '') && !baseURL.endsWith(':4317'),
-    '请指定独立的本机 CODIFY_URL。该脚本会启用真实引擎并调用四次 Kimi。',
+    '请指定独立的本机 CODIFY_URL。将启用真实引擎，请求 Kimi 四次，对照模式五次。',
   )
   mkdirSync(output, { recursive: true })
   const browser = await chromium.launch({
@@ -192,7 +225,7 @@ async function main() {
     channel: process.env.BROWSER_CHANNEL || undefined,
   })
   try {
-    await selectEngine(browser)
+    await selectEngine(browser, compare ? routes[0] : undefined)
     await verify(browser)
   } finally {
     await browser.close()
