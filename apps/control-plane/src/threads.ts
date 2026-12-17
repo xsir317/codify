@@ -18,18 +18,10 @@ import {
   threadTurns,
 } from './thread-state.ts'
 import { workAdapter } from './work-adapter.ts'
-import { checkPageRequest } from './opencode-policy.ts'
+import { workbenchIssue } from '../../../packages/shared/src/agent-workbench.ts'
 import { registerAgentActions } from './agent-actions.ts'
 import { callAgent, describeAgent, selectAgent } from './agent-history.ts'
 import { readAgentSettings, liveOptions } from './agent-settings.ts'
-import { sampleHead } from '../../../packages/shared/src/assets.ts'
-import {
-  openCodeInitialPage,
-  openCodePagePath,
-  parseOpenCodePage,
-} from '../../../packages/shared/src/opencode-page.ts'
-import { readable } from '../../../packages/shared/src/scope.ts'
-import { diagnosisScope } from './roles.ts'
 import { maxAgentFiles } from '../../../packages/shared/src/agent-files.ts'
 import { evaluateStep, validGate } from './workflow.ts'
 import { releasePending } from './release-store.ts'
@@ -226,28 +218,20 @@ export async function send(
   if (!owner.canCreate) throw new ApiError(403, '无权发起工作')
   if (view.session?.status === 'EXPIRED') throw new ApiError(409, '工作会话已过期，请新开关联对话。')
   if (ctx.working) throw new ApiError(409, '请等待本轮结束或停止本轮。')
-  const plan = workAdapter(view.agent!.engine).plan(body.text)
+  const agent = view.agent!
+  const adapter = workAdapter(agent.engine)
+  const plan = adapter.plan(body.text)
   let page: string | undefined
-  if (view.agent?.external && !plan.intent) {
-    if (body.settingsVersion !== ctx.settings.version)
+  if (!plan.intent) {
+    const issue = workbenchIssue(agent.workbench, view.project, !!state.freshMain, body.text)
+    if (issue) throw new ApiError(409, issue)
+    if (plan.main && !agent.workbench?.mainEnvironment)
+      throw new ApiError(409, '当前工作 AI 不支持主干与环境操作。')
+    if (agent.external && body.settingsVersion !== ctx.settings.version)
       throw new ApiError(409, '请重新核对工作 AI 和数据去向。')
-    if (!view.agent.external.online)
-      throw new ApiError(409, '本机 OpenCode 未连接，请启动 pnpm opencode。')
-    if (
-      view.project !== 'activity' ||
-      view.baseline !== sampleHead ||
-      state.freshMain ||
-      ctx.writeBlock ||
-      !readable(diagnosisScope(owner), openCodePagePath)
-    )
-      throw new ApiError(409, '本机 OpenCode 仅开放授权的普通活动页静态样本。')
-    const parent = view.candidates.at(-1)
-    page = parent
-      ? parent.patch?.changes.find((c) => c.path === openCodePagePath)?.after?.text
-      : openCodeInitialPage
-    if (!page || !parseOpenCodePage(page))
-      throw new ApiError(409, '无法核对当前活动页，请重新确认授权和版本。')
-    if (plan.kind) checkPageRequest(body.text, page)
+    if (agent.external && !agent.external.online)
+      throw new ApiError(409, agent.external.offlineHint ?? '工作 AI 未连接，请稍后重试。')
+    page = adapter.resolvePage?.(ctx, body.text, !!plan.kind)
   }
   const sync = plan.main
     ? await planSync(tx, ctx, runner.syncMain, plan.main, body.clientMessageId)

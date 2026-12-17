@@ -1,6 +1,44 @@
-import { parseOpenCodePage, validateOpenCodeEdit } from '../../../packages/shared/src/opencode-page.ts'
+import {
+  openCodeInitialPage,
+  openCodePagePath,
+  parseOpenCodePage,
+  validateOpenCodeEdit,
+} from '../../../packages/shared/src/opencode-page.ts'
+import { sampleHead } from '../../../packages/shared/src/assets.ts'
+import { readable } from '../../../packages/shared/src/scope.ts'
+import type { ThreadView } from '../../../packages/shared/src/threads.ts'
+import type { Role } from '../../../packages/shared/src/model.ts'
+import { diagnosisScope } from './roles.ts'
 import { ApiError } from './api-error.ts'
 import { interpret } from './chat-input.ts'
+
+export function resolveOpenCodePage(
+  {
+    view,
+    owner,
+    state,
+    writeBlock,
+  }: { view: ThreadView; owner: Role; state: { freshMain?: boolean }; writeBlock?: string },
+  text: string,
+  edit: boolean,
+) {
+  if (
+    view.project !== 'activity' ||
+    view.baseline !== sampleHead ||
+    state.freshMain ||
+    writeBlock ||
+    !readable(diagnosisScope(owner), openCodePagePath)
+  )
+    throw new ApiError(409, '本机 OpenCode 仅开放授权的普通活动页静态样本。')
+  const parent = view.candidates.at(-1)
+  const page = parent
+    ? parent.patch?.changes.find((c) => c.path === openCodePagePath)?.after?.text
+    : openCodeInitialPage
+  if (!page || !parseOpenCodePage(page))
+    throw new ApiError(409, '无法核对当前活动页，请重新确认授权和版本。')
+  if (edit) checkPageRequest(text, page)
+  return page
+}
 
 // Only a complete, explicit instruction grants an edit. Other questions are read-only.
 const editable =

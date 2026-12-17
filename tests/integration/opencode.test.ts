@@ -72,6 +72,32 @@ async function start(t: TestContext) {
   return { ...env, worker, first, claim, finish, read, send, url, call, native, switchTo, stop }
 }
 
+test('ADP-15 已知接入仍独立核验项目、消息与运行中的动作，越权请求不改变本轮', async (t) => {
+  const { call, url, read, claim, finish, send, worker, first } = await start(t)
+  const v = await read()
+  assert.equal(v.agent?.workbench?.singleLine, true)
+  assert.equal(v.agent?.capabilities.queue, false)
+  for (const action of ['steer', 'queue', 'forceStop']) {
+    const response = await call(url + '/agent-actions', {
+      version: v.version,
+      operationId: randomUUID(),
+      requestId: v.turns[0]?.agent?.requestId,
+      action,
+      ...(action !== 'forceStop' && { text: '只调移动端' }),
+    })
+    assert.equal(response.statusCode, 409)
+    assert.match(response.body, /当前模型不支持/)
+  }
+  assert.equal((await read()).version, v.version)
+  await finish(await claim())
+  assert.equal((await send('第一行\n第二行')).statusCode, 409)
+  assert.equal(
+    (await call('threads', { ...first, clientMessageId: randomUUID(), project: 'brand' })).statusCode,
+    409,
+  )
+  assert.ok(!(await worker.claim()))
+})
+
 test('ADP-11 自动备用如实记录，按项目设置双向切换并保留原会话，拒绝不匹配的回执', async (t) => {
   const { worker, claim, read, send, native, switchTo } = await start(t)
   const first = await claim()

@@ -138,7 +138,7 @@ export function Compose({
           <div className="editor-bottom">
             <div className="engine">
               <Terminal size={16} />
-              <b>OpenCode</b>
+              <b>工作 AI</b>
               <span>模拟</span>
             </div>
             <span className="baseline">

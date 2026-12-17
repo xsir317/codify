@@ -17,6 +17,7 @@ import {
   type ThreadView,
 } from '../../../packages/shared/src/threads.ts'
 import type { SessionInfo, TaskView } from '../../../packages/shared/src/views.ts'
+import { supportsAction } from '../../../packages/shared/src/agent-workbench.ts'
 import { TaskReview, Timeline } from './detail.tsx'
 import { DeliveryPanel } from './delivery.tsx'
 import { Share, PatchPanel } from './patch.tsx'
@@ -53,21 +54,6 @@ export function SessionNotice({ thread }: { thread: ThreadSummary }) {
   })
   return <small className="amber">工作会话预计 {expiry} 过期</small>
 }
-const examples = [
-  '分析活动页面',
-  '规划活动结束页',
-  '库存为什么慢，先查别改',
-  '只加上次更新时间，别改频率',
-  '修改按钮样式',
-  '检查开发环境',
-  '排查测试账号活动资格',
-  '导出多工作表 Excel',
-]
-const pageExamples = [
-  '活动页的标题和按钮文案是什么？先不修改。',
-  '把活动页标题改为「暖冬特惠」',
-  '把按钮文案改为「查询库存」',
-]
 const running = (run: TaskView) =>
   ['CREATED', 'REVIEWING', 'QUEUED', 'DISPATCHED', 'RUNNING', 'CHECKING', 'DELIVERING'].includes(
     run.status,
@@ -273,8 +259,14 @@ export function Chat({ id, me, open }: ChatProps) {
     snapshot?.project ?? project,
     draftFor,
     linking && snapshot?.session?.status === 'EXPIRED',
+    text,
   )
   const external = materials.options?.external
+  const workbench = materials.options?.workbench
+  const examples = workbench?.examples ?? []
+  const capabilities = thread?.agent?.capabilities
+  const duringRun =
+    working?.status === 'running' && (capabilities?.steer || (capabilities?.queue && !working.queued))
   const sendBlocked = materials.blocked || !!delivery.reason || delivery.confirm
   useEffect(() => {
     if (!text.trim()) setDraftFor(undefined)
@@ -413,7 +405,12 @@ export function Chat({ id, me, open }: ChatProps) {
   const act: AgentAction = async (agent, action) => {
     if (!thread || !working || working.requestId !== agent.requestId || locked || expired || closed)
       return
-    if ((action.action === 'steer' || action.action === 'queue') && materials.files.length) return
+    if (!supportsAction(capabilities, action.action)) return
+    if (
+      (action.action === 'steer' || action.action === 'queue') &&
+      (sendBlocked || materials.files.length)
+    )
+      return
     const body = { requestId: agent.requestId, ...action }
     const retry = retryId(operation.current, body)
     operation.current = retry
@@ -464,7 +461,9 @@ export function Chat({ id, me, open }: ChatProps) {
           <h1>新开关联对话</h1>
           <p className="subtext">
             请重新说明需求。发送首条消息后，系统会创建新任务，重新核对权限、基线和原有限制。
-            {!external && snapshot.session?.status === 'EXPIRED' && '开发将从最新的 main 开始。'}
+            {workbench?.freshMain &&
+              snapshot.session?.status === 'EXPIRED' &&
+              '开发将从最新的 main 开始。'}
           </p>
         </div>
       ) : !thread ? (
@@ -473,9 +472,7 @@ export function Chat({ id, me, open }: ChatProps) {
           <p className="subtext">
             {!materials.options
               ? '正在读取工作 AI 配置…'
-              : external
-                ? '在普通活动页里讨论方案，或直接指定新的标题或按钮文案。提测、上线和回滚均为模拟。'
-                : '直接提问或描述改动。工作 AI 仅模拟活动页开发。'}
+              : (workbench?.welcome ?? '直接提问或描述改动。')}
           </p>
           <label className="switch-project">
             <FolderGit2 size={16} />
@@ -516,7 +513,7 @@ export function Chat({ id, me, open }: ChatProps) {
             </div>
             {!expired && !closed && (
               <div className="work-controls">
-                {!external && (
+                {workbench?.mainEnvironment && (
                   <button
                     type="button"
                     className="quiet main-action"
@@ -531,7 +528,7 @@ export function Chat({ id, me, open }: ChatProps) {
                 {closeButton}
               </div>
             )}
-            {showMain && !closed && !expired && (
+            {workbench?.mainEnvironment && showMain && !closed && !expired && (
               <Modal title="主干与环境" close={() => setShowMain(false)}>
                 <div className="main-info">
                   <small>
@@ -760,10 +757,11 @@ export function Chat({ id, me, open }: ChatProps) {
           >
             {external && (
               <div className="external-destination">
-                消息和示例页面将发往 <b>{delivery.destination}</b>。请只使用合成内容。
+                {workbench?.dataNotice ?? '消息和获准内容将发往'} <b>{delivery.destination}</b>
+                。请只使用合成内容。
               </div>
             )}
-            {delivery.reason && !inProgress && (
+            {delivery.reason && (!inProgress || duringRun) && (
               <div className="agent-block" role="status">
                 {delivery.reason}
               </div>
@@ -786,21 +784,19 @@ export function Chat({ id, me, open }: ChatProps) {
               autoFocus={linking}
               ref={input}
               value={text}
-              maxLength={1000}
+              maxLength={workbench?.maxChars ?? 1000}
               onChange={(e) => write(e.target.value)}
               readOnly={busy}
               placeholder={
                 linking
                   ? '说明这次希望解决的问题…'
-                  : external
-                    ? inProgress
+                  : duringRun
+                    ? '输入要补充的消息…'
+                    : inProgress
                       ? '可以先写草稿，本轮结束后再发送…'
-                      : '例如，把活动页标题改为「暖冬特惠」'
-                    : working?.status === 'running'
-                      ? '输入补充要求或下一轮的消息…'
                       : thread
                         ? '继续讨论或安排下一步…'
-                        : '例如，活动页的库存为什么更新得慢？'
+                        : (workbench?.placeholder ?? '输入消息…')
               }
               onKeyDown={(e) => {
                 if (
@@ -822,13 +818,13 @@ export function Chat({ id, me, open }: ChatProps) {
                   <span>{external ? '真实模型 · ' + materials.selected.model.label : '模拟'}</span>
                 )}
               </div>
-              {!external && working?.status === 'running' && thread?.agent ? (
+              {duringRun && working && thread?.agent ? (
                 <AgentDuringRun
                   agent={working}
                   options={thread.agent}
                   text={text.trim()}
                   act={act}
-                  disabled={locked || !!materials.files.length}
+                  disabled={locked || sendBlocked || !!materials.files.length}
                 />
               ) : (
                 <>
@@ -836,7 +832,7 @@ export function Chat({ id, me, open }: ChatProps) {
                   <small>
                     {inProgress
                       ? '本轮结束后可以发送'
-                      : external
+                      : workbench?.singleLine
                         ? '仅支持单行消息'
                         : 'Shift + Enter 换行'}
                   </small>
@@ -864,13 +860,10 @@ export function Chat({ id, me, open }: ChatProps) {
                 <span>完整体验模拟提测、发布和回滚请切换为米娅。</span>
               )}
             </div>
-            {materials.options && (
+            {examples.length > 0 && (
               <div className="examples">
                 <small>试试这样问</small>
-                {(external
-                  ? pageExamples
-                  : [...examples, ...(materials.options?.capabilities.artifacts ? ['生成活动报表'] : [])]
-                ).map((example) => (
+                {examples.map((example) => (
                   <button
                     key={example}
                     disabled={busy}

@@ -2,8 +2,26 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { agentOptions, initialAgentSettings } from '../packages/shared/src/agent-catalog.ts'
 import { workAdapter, mockDuration } from '../apps/control-plane/src/work-adapter.ts'
+import * as workbench from '../packages/shared/src/agent-workbench.ts'
 
 const options = agentOptions(initialAgentSettings)
+test('ADP-15 控制面按本轮有效能力独立核对操作，未声明的动作不能执行', () => {
+  const limited = { ...options.capabilities, steer: false, forceStop: false, questions: false }
+  assert.ok(workbench.supportsAction(limited, 'queue'))
+  assert.ok(!workbench.supportsAction(limited, 'steer'))
+  assert.ok(!workbench.supportsAction(limited, 'answer'))
+  assert.ok(!workbench.supportsAction(limited, 'forceStop'))
+  assert.ok(workbench.supportsAction({ ...limited, steer: true, queue: false }, 'steer'))
+  assert.ok(!workbench.supportsAction({ ...limited, queue: false }, 'queue'))
+  assert.ok(workbench.supportsAction(undefined, 'stop'))
+  assert.ok(!workbench.supportsAction(undefined, 'answer'))
+})
+
+test('ADP-15 真实活动页样本核验由对应的工作适配器提供，保留范围检查', () => {
+  const native = workAdapter('opencode')
+  assert.equal(workAdapter(options.engine).resolvePage, undefined)
+  assert.equal(typeof native.resolvePage, 'function')
+})
 const input = {
   requestId: 'r',
   agentSessionRef: 's',

@@ -13,7 +13,7 @@ import type { AgentOptions } from '../../../packages/shared/src/agent-catalog.ts
 import type { AgentTurnView } from '../../../packages/shared/src/agent.ts'
 import type { AgentFile } from '../../../packages/shared/src/agent-files.ts'
 import type { ThreadView } from '../../../packages/shared/src/threads.ts'
-import type { AgentOperation } from './agent-editor.ts'
+import { usageLabel, type AgentOperation } from './agent-editor.ts'
 import { Modal } from './ui.tsx'
 
 export type AgentAction = (agent: AgentTurnView, operation: AgentOperation) => void
@@ -64,7 +64,7 @@ export function AgentDetails({
           {agent.progress}
         </div>
       )}
-      {question && agent.status === 'waiting' && (
+      {question && options?.capabilities.questions && agent.status === 'waiting' && (
         <div role="group" className="agent-question" aria-label={question.text}>
           <strong>{question.text}</strong>
           <div>
@@ -121,11 +121,7 @@ export function AgentDetails({
           {(agent.effortId || agent.actualEffortId) && (
             <span>思考强度 {effort?.label ?? agent.actualEffortId ?? '未知'}</span>
           )}
-          <span>
-            {agent.usage && !agent.external
-              ? '模拟用量 · 输入 ' + agent.usage.input + ' / 输出 ' + agent.usage.output + ' 字符'
-              : '用量未知'}
-          </span>
+          <span>{usageLabel(agent)}</span>
         </div>
       </details>
     </>
@@ -164,11 +160,13 @@ export function AgentActivity({ agent, options, disabled, act }: InteractionProp
       )}
       <div className="thread-action agent-active">
         <small>
-          {agent.status === 'waiting'
+          {agent.status === 'waiting' && options.capabilities.questions
             ? '请先回答工作 AI 的问题。'
             : options.capabilities.steer
-              ? '可补充「只调移动端」或「保留顶部导航」。'
-              : '本轮结束后可以继续发送。'}
+              ? (options.workbench?.steerHint ?? '可以追加本轮要求。')
+              : options.capabilities.queue && !queued
+                ? '可以安排下一轮消息，本轮结束后发送。'
+                : '本轮结束后可以继续发送。'}
         </small>
         <div>
           <button
@@ -231,7 +229,7 @@ export function AgentDuringRun({
           追加到本轮
         </button>
       )}
-      {!agent.queued && (
+      {options.capabilities.queue && !agent.queued && (
         <button
           type="button"
           className="secondary"

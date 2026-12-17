@@ -13,7 +13,7 @@ import {
 } from '../../../packages/shared/src/agent-catalog.ts'
 import type { OpenCodeJob, OpenCodeProgress } from '../../../packages/shared/src/opencode.ts'
 import { interpret } from './chat-input.ts'
-import { nativePlan } from './opencode-policy.ts'
+import { nativePlan, resolveOpenCodePage } from './opencode-policy.ts'
 import { ApiError } from './api-error.ts'
 import { startMockSession, resumeMockSession, disposeMockSession } from './mock-session.ts'
 
@@ -67,6 +67,7 @@ export interface WorkAdapter {
   resume: typeof resumeMockSession
   disposeSession: typeof disposeMockSession
   plan: typeof interpret
+  resolvePage?: typeof resolveOpenCodePage
   send(input: AdapterInput): AgentRun
   inspect(run: AgentRun, now: number): { text: string; status: AgentStatus; progress?: string }
   stop(run: AgentRun, force: boolean, now: number): void
@@ -250,6 +251,7 @@ const progressText: Record<OpenCodeProgress, string> = {
 const native: WorkAdapter = {
   probe: () => probeAgent('opencode'),
   plan: nativePlan,
+  resolvePage: resolveOpenCodePage,
   prepare: async () => randomUUID(),
   resume: async () => undefined,
   disposeSession: async () => false, // retired resources are removed by the host, then acknowledged

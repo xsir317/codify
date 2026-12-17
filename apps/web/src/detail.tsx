@@ -202,7 +202,7 @@ export function Detail({
             <div className="facts">
               <span>
                 <Terminal />
-                OpenCode · 模拟
+                工作 AI
               </span>
               <span>
                 <History />

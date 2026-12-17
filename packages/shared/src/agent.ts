@@ -13,7 +13,7 @@ export interface AgentTurnView {
   actualEffortId?: string
   files?: AgentFile[]
   artifact?: AgentFile
-  usage?: { input: number; output: number }
+  usage?: { input: number; output: number; unit?: 'characters' | 'tokens' }
   tools?: string[]
   progress?: string
   question?: { id: string; text: string; options: string[] }

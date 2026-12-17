@@ -3,6 +3,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { digest } from '../../../packages/shared/src/sign.ts'
+import { supportsAction, workbenchIssue } from '../../../packages/shared/src/agent-workbench.ts'
 import type { Role } from '../../../packages/shared/src/model.ts'
 import { ApiError } from './api-error.ts'
 import { threads } from './schema.ts'
@@ -63,8 +64,13 @@ async function act(store: Store, tx: Transaction, ctx: Context, input: z.infer<t
   const status = adapter.inspect(run, now).status
   if (status !== 'running' && status !== 'waiting') throw new ApiError(409, '本轮已经结束，请重新发送。')
   const stop = input.action === 'stop' || input.action === 'forceStop'
-  if (run.external && input.action !== 'stop') throw new ApiError(409, '本机 OpenCode 仅支持停止本轮。')
+  const capabilities = adapter.probe().models.find((model) => model.id === run.modelId)?.capabilities
+  if (!supportsAction(capabilities, input.action)) throw new ApiError(409, '当前模型不支持此操作。')
   if (!stop && input.action !== 'withdraw') {
+    if (input.action === 'steer' || input.action === 'queue') {
+      const issue = workbenchIssue(view.agent?.workbench, view.project, !!state.freshMain, input.text)
+      if (issue) throw new ApiError(409, issue)
+    }
     if (!owner.canCreate || item.roleVersion !== owner.version || view.agent?.warning)
       throw new ApiError(409, '授权或选项已变化，请停止本轮并重新核对。')
     await store.sessions.verify(
@@ -110,7 +116,7 @@ async function act(store: Store, tx: Transaction, ctx: Context, input: z.infer<t
       break
   }
   ;(history.actions ??= {})[operationId] = digest(operation)
-  if (pending && run.external) {
+  if (stop && pending && run.external) {
     run.stopped = true
     run.external.phase = 'settled'
     run.output = '本轮尚未发送，已停止。'
