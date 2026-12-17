@@ -1,4 +1,5 @@
 import { agentFileAccept, agentFileMime, maxAgentFileBytes, maxAgentFiles } from './agent-files.ts'
+import { openCodeModel } from './opencode.ts'
 
 const features = [
   'images',
@@ -22,6 +23,7 @@ export type AgentModel = Option & {
   capabilities: AgentCapabilities
 }
 export interface AgentProbe {
+  external?: { destination: string; online: boolean }
   engine: string
   label: string
   contractVersion: number
@@ -37,6 +39,7 @@ type ProbeInput = Omit<AgentProbe, 'models'> & {
 export type AgentChoice = { modelId?: string; effortId?: string }
 export type BoundModel = { engine: string; modelId: string; effortId?: string }
 export type AgentOptions = BoundModel & {
+  external?: AgentProbe['external']
   label: string
   settingsVersion: number
   models: AgentModel[]
@@ -111,7 +114,7 @@ function mockInputLimits(images: boolean) {
 }
 
 const full = capabilities(Object.fromEntries(features.map((key) => [key, true])))
-const mocks = agentRegistry([
+const registry = agentRegistry([
   {
     probe: () => ({
       engine: 'mock-opencode',
@@ -155,9 +158,29 @@ const mocks = agentRegistry([
       models: [{ id: 'demo-basic', label: '基础模型', efforts: [], capabilities: {} }],
     }),
   },
+  {
+    probe: () => ({
+      engine: 'opencode',
+      label: 'OpenCode · 本机',
+      external: { destination: openCodeModel, online: false },
+      contractVersion: 1,
+      adapterVersion: '1.0',
+      engineVersion: '待连接',
+      canSwitchModelInSession: false,
+      canChangeEffortPerTurn: false,
+      models: [
+        {
+          id: openCodeModel,
+          label: 'Kimi K3.1 Pro',
+          efforts: [],
+          capabilities: { progress: true, toolSummary: true },
+        },
+      ],
+    }),
+  },
 ])
-export const probeAgent = mocks.probe
-export const agentProbes = mocks.list
+export const probeAgent = registry.probe
+export const agentProbes = registry.list
 export const initialAgentSettings: AgentSettings = {
   version: 1,
   engine: 'mock-opencode',
@@ -219,6 +242,7 @@ export function agentOptions(
     settingsVersion: settings.version,
     engine,
     label: probe.label,
+    ...(probe.external ? { external: probe.external } : {}),
     models,
     allowModel,
     allowEffort,
