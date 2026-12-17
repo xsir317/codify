@@ -8,12 +8,19 @@ import { projectModes, type ThreadView } from '../../../packages/shared/src/thre
 import { ApiError } from './api-error.ts'
 import { threads, tasks as tasksTable } from './schema.ts'
 import type { Store, Transaction } from './store.ts'
-import { appendTurn, closeBarrier, replay, startThread, threadTurns } from './thread-state.ts'
+import {
+  appendTurn,
+  carryRestrictions,
+  closeBarrier,
+  replay,
+  startThread,
+  threadTurns,
+} from './thread-state.ts'
 import { interpret } from './chat-input.ts'
 import { evaluateStep, validGate } from './workflow.ts'
 import { releasePending } from './release-store.ts'
 import { executionBlock } from './release-policy.ts'
-import { candidatesFor, workRequest } from './thread-work.ts'
+import { candidatesFor, workRequest, runAnswer } from './thread-work.ts'
 import { createTask } from './tasks.ts'
 import { projectTask } from './views.ts'
 
@@ -72,18 +79,23 @@ export async function threadContext(
       run.canDeliver = false
       delete run.deliveryPlan
     }
+    const canReview =
+      state.project !== 'pr' &&
+      !writeBlock &&
+      run.status === 'READY' &&
+      !!run.patch &&
+      run.id === candidates.at(-1)?.runId &&
+      tasks[index]!.revisions.at(-1)!.policyVersion === project.policyVersion + '.' + owner.version
     if (
-      (run.canDeliver || run.canDownload) &&
+      (run.canDeliver || run.canDownload || canReview) &&
       !(await validGate(store, tx, tasks[index]!, owner, 'CHANGE'))
     ) {
       run.canDownload = false
-      run.recheckDelivery = run.canDeliver
+      run.recheckDelivery = run.canDeliver || canReview
       run.canDeliver = false
     }
   }
-  const answers = new Map(
-    runs.map((run) => [run.id, run.conclusion || run.events.at(-1)?.message || '正在处理']),
-  )
+  const answers = new Map(runs.map((run) => [run.id, runAnswer(run, candidates)]))
   const version = digest({
     id,
     state,
@@ -127,7 +139,22 @@ async function send(
       project: state.project,
       ...(work.parent && { parent: work.parent }),
     }
-    if (task.status === 'REVIEWING') await evaluateStep(tx, task, owner)
+    if (task.status === 'REVIEWING') {
+      // Keep only the constrained service and action. Fresh review ids and
+      // decisions are mandatory, including after a linked continuation.
+      const restrictions = carryRestrictions([
+        ...(state.restrictions ?? []),
+        ...ctx.tasks.flatMap((t) => t.workflow.holds ?? []),
+      ])
+      if (
+        restrictions.length &&
+        ['poll', 'global', 'regional', 'realtime', 'cache', 'local', 'compat'].includes(work.kind)
+      )
+        task.workflow.holds = restrictions
+          .filter((r) => r.service === 'inventory')
+          .map((r) => ({ ...r, id: randomUUID(), versions: [] }))
+      await evaluateStep(tx, task, owner)
+    }
     await store.insert(tx, task)
     appendTurn(state, body, { runId: task.id })
   } else appendTurn(state, body, work)
@@ -156,10 +183,15 @@ export function registerThreads(
     const view = await store.db.transaction(async (tx) => {
       const { actorId, projectId } = actor
       const firstMessage = body.clientMessageId
+      const data = startThread(body.project, body.sourceId)
       if (body.sourceId) {
         const original = await threadContext(store, tx, actor, body.sourceId, false)
         if (original.state.status !== 'CLOSED' || original.state.project !== body.project)
           throw new ApiError(409, '只能关联同项目中已关闭的对话')
+        data.restrictions = carryRestrictions([
+          ...(original.state.restrictions ?? []),
+          ...original.tasks.flatMap((t) => t.workflow.holds ?? []),
+        ])
       }
       const id = randomUUID()
       const [created] = await tx
@@ -170,7 +202,7 @@ export function registerThreads(
           projectId,
           firstMessage,
           updatedAt: new Date(),
-          data: startThread(body.project, body.sourceId),
+          data,
         })
         .onConflictDoNothing()
         .returning()

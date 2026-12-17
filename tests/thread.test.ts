@@ -1,3 +1,4 @@
+import { carryRestrictions } from '../apps/control-plane/src/thread-state.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -26,4 +27,13 @@ test('M4-02 等待执行、停止确认或不明回执不能关闭，暂停可�
   assert.match(closeBarrier(['RUNNING']), /停止/)
   assert.match(closeBarrier(['DELIVERING']), /核对/)
   assert.equal(closeBarrier(['PAUSED', 'AWAITING_REVISION', 'READY', 'CANCELLED']), '')
+})
+test('M4-06 关联继续只延续受限服务和动作，重复关联不复制裁决权或旧版批准', () => {
+  const input = {
+    action: 'EXECUTE' as const,
+    service: 'inventory' as const,
+    id: 'old',
+    versions: [{ decision: 'APPROVE' }],
+  }
+  assert.deepEqual(carryRestrictions([input, input]), [{ action: 'EXECUTE', service: 'inventory' }])
 })

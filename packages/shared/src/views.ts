@@ -2,7 +2,7 @@ import type { DeliveryView } from './delivery.ts'
 import { terminal } from './model.ts'
 import type { PublicReview } from './review.ts'
 import type { PagePreview, Patch } from './artifacts.ts'
-import type { CreateRequest, Handoff, Access, Diagnosis, TaskEvent, TaskStatus } from './model.ts'
+import type { Role, CreateRequest, Handoff, Access, Diagnosis, TaskEvent, TaskStatus } from './model.ts'
 import type { GitScope } from './scope.ts'
 import type { Work } from './dispatch.ts'
 
@@ -32,6 +32,7 @@ export interface SessionInfo extends Member {
   allowed: Work['kind'][]
   write: string[]
   createPr: boolean
+  mock?: Role['mock']
   roleVersion: number
   manage: boolean
   testEvidence: boolean

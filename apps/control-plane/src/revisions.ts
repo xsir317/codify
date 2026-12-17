@@ -1,9 +1,12 @@
+import { digest } from '../../../packages/shared/src/sign.ts'
+import { workFamily } from '../../../packages/shared/src/dispatch.ts'
+import { draft } from './artifacts.ts'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Role, Task, Project } from '../../../packages/shared/src/model.ts'
 import { inventoryKinds } from '../../../packages/shared/src/dispatch.ts'
 import { holdFor } from './authority.ts'
-import { authorize, current, note, transition, requireCurrent } from './tasks.ts'
+import { authorize, current, latest, note, transition, requireCurrent } from './tasks.ts'
 import { evaluateStep } from './workflow.ts'
 import type { Transaction } from './store.ts'
 const parent = z.strictObject({ version: z.number().int(), parentRevisionId: z.uuid() })
@@ -45,6 +48,13 @@ export async function respond(tx: Transaction, task: Task, p: Project, owner: Ro
     const request = { kind: body.kind, instruction: body.instruction }
     const access = authorize(owner, request)
     if (access.decision !== 'ALLOW' || hold.service !== 'inventory') throw new Error('修订超出授权范围')
+    if (task.workflow.chat && last.target.stage === 'CHANGE') {
+      const patch = draft(task, owner)
+      const prior = latest(task)
+      if (!patch || !prior || workFamily(prior.packet.work.kind) !== workFamily(body.kind))
+        throw new Error('请核对修订范围和父候选')
+      task.workflow.chat.parent = { id: prior.id, digest: digest(patch.changes), changes: patch.changes }
+    }
     task.revisions.push({
       id: randomUUID(),
       parentId: rev.id,

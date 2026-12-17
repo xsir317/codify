@@ -116,23 +116,24 @@ export function connect(url: string) {
 
   type Change<T> = (task: Task, project: Project, owner: Role, tx: Tx) => T | Promise<T>
   function change<T>(id: string, apply: Change<T>) {
-    return db.transaction(async (tx) => {
-      const task = await load(tx, id, true)
-      if (!task) throw new Error('未找到任务')
-      if (task.workflow.archived) throw new Error('已关闭的对话仅可回看')
-      const project = await getProject(task.projectId, tx)
-      const role = await getRole(task.projectId, task.actorId, tx)
-      if (!project || !role) throw new Error('未找到项目或角色')
-      const revCount = task.revisions.length
-      const seq = task.events.length
-      const result = await apply(task, project, role, tx)
-      await tx
-        .update(tasks)
-        .set({ status: task.status, version: task.events.length, workflow: task.workflow })
-        .where(eq(tasks.id, id))
-      await append(tx, task, revCount, seq)
-      return result
-    })
+    return db.transaction((tx) => changeIn(tx, id, apply))
+  }
+  async function changeIn<T>(tx: Tx, id: string, apply: Change<T>) {
+    const task = await load(tx, id, true)
+    if (!task) throw new Error('未找到任务')
+    if (task.workflow.archived) throw new Error('已关闭的对话仅可回看')
+    const project = await getProject(task.projectId, tx)
+    const role = await getRole(task.projectId, task.actorId, tx)
+    if (!project || !role) throw new Error('未找到项目或角色')
+    const revCount = task.revisions.length
+    const seq = task.events.length
+    const result = await apply(task, project, role, tx)
+    await tx
+      .update(tasks)
+      .set({ status: task.status, version: task.events.length, workflow: task.workflow })
+      .where(eq(tasks.id, id))
+    await append(tx, task, revCount, seq)
+    return result
   }
   function list(projectId: string, statuses?: TaskStatus[], limit = 50, actorId?: string) {
     return db
@@ -179,6 +180,7 @@ export function connect(url: string) {
     getProject,
     list,
     change,
+    changeIn,
     insert,
     load,
     create: (task: Task) => db.transaction((tx) => insert(tx, task)),

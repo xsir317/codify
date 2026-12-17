@@ -1,3 +1,4 @@
+import type { Hold } from '../../../packages/shared/src/review.ts'
 import type { TaskStatus } from '../../../packages/shared/src/model.ts'
 import type { ProjectMode, ThreadTurn, ThreadSummary } from '../../../packages/shared/src/threads.ts'
 import { ApiError } from './api-error.ts'
@@ -5,7 +6,14 @@ import { ApiError } from './api-error.ts'
 type Message = Pick<ThreadTurn, 'clientMessageId' | 'text'>
 type Outcome = ({ runId: string; reply?: never } | { reply: string; runId?: never }) &
   Pick<ThreadTurn, 'intent'>
+export type Restriction = Pick<Hold, 'service' | 'action'>
+export function carryRestrictions(input: Restriction[]) {
+  const result = new Map<string, Restriction>()
+  for (const { service, action } of input) result.set(service + '/' + action, { service, action })
+  return [...result.values()]
+}
 export interface ThreadState {
+  restrictions?: Restriction[]
   status: ThreadSummary['status']
   project: ProjectMode
   sourceId?: string

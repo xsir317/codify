@@ -3,6 +3,7 @@ import type { TaskView } from '../../../packages/shared/src/views.ts'
 import type { ThreadView, ThreadTurn, CandidateView } from '../../../packages/shared/src/threads.ts'
 import { workFamily } from '../../../packages/shared/src/dispatch.ts'
 import { digest } from '../../../packages/shared/src/sign.ts'
+import { closeBarrier } from './thread-state.ts'
 import { preview } from './artifacts.ts'
 import type { interpret } from './chat-input.ts'
 
@@ -64,7 +65,8 @@ export function workRequest(
     }
   }
   if (!kind) return { reply: reply! }
-  if (writeBlock && kind !== 'diagnose') return { reply: writeBlock + ' 仍可继续讨论。' }
+  if (writeBlock && (kind !== 'diagnose' || closeBarrier(view.runs.map((r) => r.status))))
+    return { reply: writeBlock + ' 仍可继续讨论。' }
   const base = view.candidates.at(-1)
   if (kind === 'label' && !base?.preview?.timestampLabel)
     return { reply: '请先在页面加上库存取数时间，再修改它的标签。' }
@@ -82,4 +84,19 @@ export function workRequest(
     return { reply: '当前模拟样本不能把这两类改动合并评审。请另开对话确认独立范围。' }
   }
   return { kind, parent: { id: base.id, digest: base.digest, changes: base.patch.changes } }
+}
+
+export function runAnswer(run: TaskView, versions: CandidateView[]) {
+  const outcome = run.conclusion || run.events.at(-1)?.message || '正在处理'
+  const candidate = versions.find((c) => c.runId === run.id && c.revisionId === run.revisionId)
+  if (!candidate?.patch) return outcome
+  const changes: Partial<Record<TaskView['kind'], string>> = {
+    timestamp: '已显示上次取数时间，请求频率不变。',
+    label: '标签已改为「上次获取库存」，取数时间和请求频率不变。',
+    compact: '已调整小屏布局，保留原有展示内容。',
+    dedupe: '已修复连续点击造成的重复请求。',
+    copy: '已将活动标题改为「冬日限时特惠」。',
+    style: '已调整查看库存按钮的样式。',
+  }
+  return 'V' + candidate.number + ' · ' + (changes[run.kind] ?? run.title + '。') + outcome
 }
