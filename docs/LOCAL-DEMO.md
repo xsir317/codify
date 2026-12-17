@@ -37,6 +37,16 @@
 
 **样本边界。** 三种项目使用同一个合成仓库和不同流程，模拟环境按项目及流程隔离，同一流程内共享。工作区按轮重建。页面、计价、库存策略和接口兼容性使用独立样本，不能任意跨类叠加。静态页面时间为示例，不查询真实库存。遇到不支持的说法，可直接使用表中原句。回执丢失、超时、明确失败由测试注入，工作台只提供核对和恢复入口。
 
+## 续聊和过期
+
+1. 新开对话 A，发「只考虑给库存加时间」。再开对话 B，发「另一个方案只改按钮」。刷新后回到 A，问「我上一条说了什么？」。应回显 A 的上一条委托。这个问法用于检查模拟会话的隔离和消息顺序。提测、发布、回滚和创建 PR 等平台指令不会取代上一条委托。
+2. 需要实际改动时，仍可在 A 说「只加上次更新时间，别改频率」。每次执行独立准备并回收工作区。同一模拟会话继续使用，代码基线、候选和权限每轮另行核验。老版本留下的对话在升级后首次使用模拟 Agent 时才建立绑定。
+3. 从最后一次使用工作 Agent 算，空闲 30 分钟后休眠，7 天后提示日期，14 天后停止续聊。原任务继续保留。可以看改动、按规则处理已有成果或主动关闭。点击「新开关联对话」，自己重新说明需求。首次需要代码时核实最新 `main`，保留适用的技术限制，不自动带入旧改动、批准或提测资格。
+
+无需等两周。`pnpm test:integration` 在独立数据库内用可控时钟验证时间边界、24 段会话的批量回收和真实本机 Git 分支。`node tests/browser/chat.cjs session` 在桌面及手机视口注入时间状态，检查提醒、过期和新开关联对话的入口。工作台没有修改系统时间或指定引擎会话 ID 的入口。
+
+**重启复验。** 在独立 Compose 实例新建对话，重建控制面与 Runner 后重新登录，核对模拟会话 ID 不变，追问能引用上一条委托。随后仅调整这条测试绑定的最近使用时间，模拟空闲 15 天。新开关联对话经配对的 WSS 连接核实主干并完成只读排查。定时扫描回收旧模拟会话后，原任务仍为 `OPEN`。此项验证使用持久化的本机模拟适配器，真实引擎需另验。
+
 ## 从风险叫停到第 2 版 PR
 
 下面使用「演示与测试」的单轮样本，可在其历史列表返回原任务。也可以在「新对话」选择仅交 PR 的项目，直接输入表中样本名，随后从「我的任务」返回原对话。
@@ -69,7 +79,7 @@ Dave 可在「技术裁决 → 我已处理」按任务编号回看两次裁决�
 
 ## 复验入口
 
-2026-12-17 在合成样本上完成 TypeScript 检查、前端构建、74 项单元测试、79 项集成测试、1 项独立容器检查和 15 组评审回放。浏览器检查覆盖桌面和手机视口。回执异常和回滚重评的按钮使用注入样本，接收端的实际状态与恢复路径另由数据库集成测试核对。
+2026-12-17 在合成样本上完成 TypeScript 检查、前端构建、81 项单元测试、93 项集成测试、1 项独立容器检查和 15 组评审回放。浏览器检查覆盖桌面和手机视口。会话期限、回执异常和回滚重评的界面使用注入样本，接收端的实际状态与恢复路径另由数据库集成测试核对。
 
 安装与命令前提见[根目录说明](../README.md#本地开发)。以下命令分别覆盖不同范围，浏览器验证需先启动工作台。
 
@@ -105,6 +115,7 @@ docker compose -p codify-demo down
 | SEC-12、SEC-13 | [可见性和旧链接](../tests/integration/artifacts.test.ts)、[分步签名](../tests/delivery.test.ts)、[本地仓库](../tests/integration/local-delivery.test.ts)、[分支与 PR](../tests/integration/deliveries.test.ts)、[交付恢复](../tests/integration/delivery-recovery.test.ts)、[浏览器演示](../tests/browser/flow.cjs) |
 | CHAT-01 至 10 | [恢复与迁移](../tests/integration/thread.test.ts)、[表达与澄清](../tests/chat-input.test.ts)、[连续修改](../tests/integration/chat.test.ts)、[沙箱与 TDD 证据](../tests/integration/candidate-engine.test.ts)、[退回与关闭](../tests/integration/chat-holds.test.ts)、[交接关闭](../tests/integration/archived-handoffs.test.ts)、[工作台浏览器回归](../tests/browser/chat.cjs) |
 | FLOW-01 至 10 | [项目流程与版本](../tests/integration/release-flow.test.ts)、[失权与风险](../tests/integration/release-risks.test.ts)、[过期重评](../tests/integration/thread-recheck.test.ts)、[失败与回执恢复](../tests/integration/release-recovery.test.ts)、[工作台浏览器回归](../tests/browser/chat.cjs) |
+| SESSION-01 至 08 的本机部分 | [时间边界](../tests/agent-sessions.test.ts)、[会话隔离、权限与清理](../tests/integration/agent-sessions.test.ts)、[配对通信](../tests/integration/channel.test.ts)、[主干与分支保护](../tests/fresh-main.test.ts)、[新基线上的排查与交付](../tests/integration/fresh-main.test.ts)、[浏览器提示](../tests/browser/chat.cjs) |
 
 ## 验证边界
 
