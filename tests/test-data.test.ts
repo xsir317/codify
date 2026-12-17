@@ -38,7 +38,7 @@ test('DEV-02 只保存引用，撤销后即使再授权也不能复用此前的�
   const ref = testRef(enabled, pointer)!
   const secret = /JP|NZ|PT/
   assert.doesNotMatch(JSON.stringify(ref), secret)
-  assert.match(testAnswer(enabled, ref, pointer), /V1.*NZ.*PT.*JP.*不在/)
+  assert.match(testAnswer(enabled, ref, pointer), /V1.*活动开放地区为NZ、PT.*测试账号地区为 JP.*不在/)
   const revoked = changeTestRead(alice, enabled, false, 1)
   const restored = changeTestRead(alice, revoked, true, 2)
   for (const role of [

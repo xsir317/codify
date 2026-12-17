@@ -64,7 +64,7 @@ export function testAnswer(role: Role, ref: TestQueryRef, pointer: ReleasePointe
   return (
     '模拟测试环境只读查询。' +
     version +
-    '。活动开放地区为 ' +
+    '。活动开放地区为' +
     audience +
     '，测试账号地区为 ' +
     campaign.accountRegion +
