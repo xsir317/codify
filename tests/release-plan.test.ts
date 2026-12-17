@@ -110,3 +110,10 @@ test('FLOW-07 回滚单独核对线上来源、恢复目标、权限和证据，
   assert.equal(planRelease({ ...env, block: '技术暂停' }).orders.ROLLBACK, undefined)
   assert.equal(planRelease({ ...env, rollback: undefined }).orders.ROLLBACK, undefined)
 })
+test('FLOW-08 未核对结果之前不生成任何新指令', () => {
+  const unknown = { ...receipt(planRelease(initial).orders.DEPLOY_TEST!, 1), status: 'UNKNOWN' as const }
+  const result = planRelease({ ...initial, history: [unknown] })
+  assert.deepEqual(result.orders, {})
+  assert.equal(result.view.next, 'CHECK')
+  assert.ok(result.view.actions.CHECK.binding)
+})

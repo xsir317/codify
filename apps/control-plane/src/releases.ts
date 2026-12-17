@@ -8,13 +8,16 @@ import { threadContext } from './threads.ts'
 import { latest, requireCurrent } from './tasks.ts'
 import type { Store, Transaction } from './store.ts'
 import { validGate } from './workflow.ts'
-import { releaseInput } from './release-policy.ts'
+import { bindingInput, releaseInput } from './release-policy.ts'
+import { brandState, requestBrand, pendingBrands, decideBrand } from './release-brand.ts'
 import { planRelease } from './release-plan.ts'
 import { rollbackTarget } from './release-rollback.ts'
 import {
   effectState,
   lockEnvironment,
   recordRelease,
+  reconcileRelease,
+  type MockFault,
   type MockScope,
   type Delivery,
   type VersionRef,
@@ -62,17 +65,23 @@ async function evaluate(store: Store, tx: Transaction, ctx: Context) {
   const project = scope(ctx)
   const env = await effectState(tx, project, view.id)
   const candidate = view.candidates.at(-1)
+  const brand =
+    project.mode === 'brand'
+      ? await brandState(tx, store, owner, view.id, candidate, env.test)
+      : undefined
   const reviewId = candidate && !block ? await reviewed(store, tx, ctx, candidate) : undefined
   const target = rollbackTarget(env.history, env.live)
   // Recheck the exact source and restore version. A new draft or an old
   // publish approval is never a substitute for this pair.
+  let recheckCandidateId: string | undefined
   async function checkVersion(row: Delivery) {
     const version = view.candidates.find(
       (c) => c.id === row.data.candidate.id && c.digest === row.data.candidate.digest,
     )
     if (!version || block) return
     const approved = await reviewed(store, tx, ctx, version)
-    if (approved === row.data.reviewId) return approved
+    if (!approved && version.patch) recheckCandidateId = version.id
+    return approved
   }
   const restoreReview =
     target && env.live && (await checkVersion(env.live)) ? await checkVersion(target) : undefined
@@ -84,13 +93,20 @@ async function evaluate(store: Store, tx: Transaction, ctx: Context) {
     block,
     candidate: candidate && reference(candidate),
     reviewId,
-    rollback: target && { target, reviewId: restoreReview },
+    rollback: target && { target, reviewId: restoreReview, recheckCandidateId },
+    brand,
     ...env,
   })
-  return { ...plan, history: env.history }
+  return { ...plan, history: env.history, brand }
 }
 
-export function releaseService(store: Store, actor: Role, id: string, command?: Command) {
+export function releaseService(
+  store: Store,
+  actor: Role,
+  id: string,
+  command?: Command,
+  fault?: MockFault,
+) {
   return store.db.transaction(
     async (tx) => {
       const ctx = await threadContext(store, tx, actor, id, !!command)
@@ -104,13 +120,66 @@ export function releaseService(store: Store, actor: Role, id: string, command?: 
       const option = plan.view.actions[action]
       if (!option.binding || option.binding !== binding)
         throw new ApiError(409, option.reason ?? '候选、权限或环境已变化，请刷新后重新确认。')
-      if (action === 'REQUEST_BRAND' || action === 'CHECK') throw new ApiError(409, '当前无需操作。')
-      const order = plan.orders[action]
-      if (!order) throw new ApiError(409, '当前没有可执行的操作。')
-      await recordRelease(tx, order)
-      return (await evaluate(store, tx, ctx)).view
+      if (action === 'REQUEST_BRAND') {
+        if (!plan.brand) throw new ApiError(409, '请核对品牌验收条件。')
+        await requestBrand(tx, plan.brand)
+      } else if (action === 'CHECK') {
+        const unknown = plan.history.find((row) => row.status === 'UNKNOWN')
+        if (!unknown) throw new ApiError(409, '没有待核对的回执。')
+        await reconcileRelease(tx, id, unknown.id)
+      } else {
+        const order = plan.orders[action]
+        if (!order) throw new ApiError(409, '当前没有可执行的操作。')
+        await recordRelease(tx, order, fault)
+      }
+      return (await evaluate(store, tx, await threadContext(store, tx, actor, id, false))).view
     },
     command ? undefined : { isolationLevel: 'repeatable read' },
+  )
+}
+
+const brandInput = z.strictObject({ binding: bindingInput, decision: z.enum(['PASS', 'REVISE']) })
+async function brandQueue(
+  store: Store,
+  actor: Role,
+  change?: z.infer<typeof brandInput> & { id: string },
+) {
+  return store.db.transaction(
+    async (tx) => {
+      const reviewer = await store.getRole(actor.projectId, actor.actorId, tx)
+      if (!reviewer) throw new ApiError(403, '验收身份已失效。')
+      const entries = await pendingBrands(tx, reviewer, change?.id)
+      const results = []
+      for (const row of entries) {
+        if (row.data.reviewer !== reviewer.actorId || row.data.reviewerVersion !== reviewer.version)
+          continue
+        const author = await store.getRole(reviewer.projectId, row.data.actorId, tx)
+        if (!author?.active) continue
+        const ctx = await threadContext(store, tx, author, row.threadId, !!change)
+        if (ctx.view.project !== 'brand' || ctx.writeBlock) continue
+        const project = scope(ctx)
+        if (change) await lockEnvironment(tx, project)
+        const env = await effectState(tx, project, row.threadId)
+        const candidate = ctx.view.candidates.at(-1)
+        if (!candidate || !(await reviewed(store, tx, ctx, candidate))) continue
+        const step = await brandState(tx, store, author, row.threadId, candidate, env.test)
+        if (step?.id !== row.id || step.status !== 'PENDING' || !step.decisionBinding) continue
+        if (change) {
+          if (step.decisionBinding === change.binding) return decideBrand(tx, row.id, change.decision)
+          continue
+        }
+        // The designated reviewer receives only the current, authorized test
+        // preview. Neither the original conversation nor the patch is exposed.
+        results.push({
+          threadId: row.threadId,
+          binding: step.decisionBinding,
+          ...readTestPage(ctx, row.deploymentId, env),
+        })
+      }
+      if (change) throw new ApiError(409, '验收版本或环境已变化，请重新核对。')
+      return results
+    },
+    change ? undefined : { isolationLevel: 'repeatable read' },
   )
 }
 
@@ -143,6 +212,13 @@ export function registerReleases(
   member: (req: FastifyRequest) => Promise<Role>,
 ) {
   const path = '/api/threads/:id/releases'
+  app.get('/api/checkpoints', async (req) => brandQueue(store, await member(req)))
+  app.post('/api/threads/:id/checkpoints/brand', async (req) =>
+    brandQueue(store, await member(req), {
+      id: threadId.parse(req.params).id,
+      ...brandInput.parse(req.body),
+    }),
+  )
   app.get(path, async (req) => releaseService(store, await member(req), threadId.parse(req.params).id))
   app.post(path, async (req) =>
     releaseService(

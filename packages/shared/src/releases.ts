@@ -11,6 +11,7 @@ export interface ReleaseOption {
   binding?: string
   reason?: string
   target?: number
+  recheckCandidateId?: string
 }
 export interface ReleasePointer {
   generation: number

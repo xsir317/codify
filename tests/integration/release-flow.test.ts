@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto'
 import type { ProjectMode, ThreadView } from '../../packages/shared/src/threads.ts'
 import type { ReleaseView, ReleaseAction } from '../../packages/shared/src/releases.ts'
 import { session } from './session.ts'
+import { releaseService } from '../../apps/control-plane/src/releases.ts'
+import { releaseInput } from '../../apps/control-plane/src/release-policy.ts'
 
 type Session = Awaited<ReturnType<typeof session>>
 const v1 = '只加上次更新时间，别改频率'
@@ -184,4 +186,80 @@ test('FLOW-07 当前线上被其他对话替换后，旧回滚确认不可生效
   assert.ok(former.live.other)
   assert.equal(former.actions.ROLLBACK.binding, undefined)
   assert.equal(other.actions.ROLLBACK.binding, undefined)
+})
+test('FLOW-08 失去回执后禁止通过新命令或关闭绕过核对，超时确认未发生后需要新确认', async (t) => {
+  const env = await session(t)
+  const a = await open(env)
+  const mira = await env.store.getRole(env.project.id, 'mira')
+  assert.ok(mira)
+  const first = a.command(await a.state(), 'DEPLOY_TEST')
+  const pending = await releaseService(env.store, mira, a.id, releaseInput.parse(first), 'LOST_RECEIPT')
+  assert.equal(pending.next, 'CHECK')
+  assert.equal(pending.progress, '待核对')
+  assert.equal(pending.test.deliveryId, undefined)
+  const current = await a.thread()
+  assert.equal(current.canClose, false)
+  assert.equal((await a.call(a.path + '/close', { version: current.version })).statusCode, 409)
+  const ask = await a.message('帮我提测')
+  assert.equal(ask.candidates.length, 1)
+  assert.equal((await a.state()).actions.DEPLOY_TEST.binding, undefined)
+  assert.equal((await a.state(first)).history.length, 1)
+  const known = await a.act('CHECK')
+  assert.equal(known.test.number, 1)
+  const publish = a.command(known, 'PUBLISH')
+  const unknown = await releaseService(env.store, mira, a.id, releaseInput.parse(publish), 'TIMEOUT')
+  assert.equal(unknown.actions.PUBLISH.binding, undefined)
+  const none = await a.act('CHECK')
+  assert.equal(none.live.generation, 0)
+  assert.equal(none.history.at(-1)?.status, 'FAILED')
+  assert.notEqual(none.actions.PUBLISH.binding, publish.binding)
+  assert.equal((await a.state(publish)).live.generation, 0)
+  assert.equal((await a.act('PUBLISH')).live.generation, 1)
+  assert.equal((await a.thread()).canClose, true)
+})
+
+test('FLOW-09 PR 项目拒绝模拟操作，联名项目中仅指定人员可对当前候选验收，退回后可再提', async (t) => {
+  const env = await session(t)
+  const pr = await open(env, 'mira', 'pr')
+  assert.equal(
+    (await pr.call(pr.url, { action: 'DEPLOY_TEST', binding: 'a'.repeat(64) })).statusCode,
+    403,
+  )
+  const a = await open(env, 'mira', 'brand')
+  const carol = await env.as('carol')
+  const endpoint = a.path + '/checkpoints/brand'
+  const list = async () => (await carol('checkpoints')).json()
+  assert.equal((await a.call('checkpoints')).statusCode, 403)
+  const start = await a.act('DEPLOY_TEST')
+  assert.equal(start.next, 'REQUEST_BRAND')
+  assert.equal(start.actions.PUBLISH.binding, undefined)
+  const pending = await a.act('REQUEST_BRAND')
+  assert.equal(pending.brand?.status, 'PENDING')
+  const [item] = await list()
+  assert.equal(item.number, 1)
+  assert.equal(item.threadId, a.id)
+  assert.equal(item.preview.timestampLabel, '上次更新时间')
+  assert.doesNotMatch(JSON.stringify(item), /clientMessageId|instruction|changes|别改频率/)
+  const pass = { binding: item.binding, decision: 'PASS' }
+  assert.equal((await a.call(endpoint, pass)).statusCode, 403)
+  assert.equal((await carol(endpoint, { ...pass, decision: 'REVISE' })).statusCode, 200)
+  assert.equal((await a.state()).brand?.status, 'REVISE')
+  await a.act('REQUEST_BRAND')
+  assert.equal((await carol(endpoint, pass)).statusCode, 409)
+  const second = (await list())[0]
+  assert.equal((await carol(endpoint, { binding: second.binding, decision: 'PASS' })).statusCode, 200)
+  assert.equal((await a.state()).brand?.status, 'PASS')
+  assert.equal((await a.act('PUBLISH')).live.number, 1)
+  await a.message(v2)
+  await env.run()
+  const updated = await a.act('DEPLOY_TEST')
+  assert.equal(updated.next, 'REQUEST_BRAND')
+  assert.equal(updated.actions.PUBLISH.binding, undefined)
+  await a.act('REQUEST_BRAND')
+  const old = (await list())[0]
+  const b = await open(env, 'lin', 'brand', '修改按钮样式')
+  await b.act('DEPLOY_TEST')
+  assert.equal((await carol(endpoint, { binding: old.binding, decision: 'PASS' })).statusCode, 409)
+  assert.equal((await list()).length, 0)
+  assert.equal((await a.state()).actions.PUBLISH.binding, undefined)
 })
