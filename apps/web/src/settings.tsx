@@ -1,4 +1,6 @@
 import { ProjectProfile } from './profile.tsx'
+import { ProjectSetup } from './setup.tsx'
+import { Suggestions } from './suggestions.tsx'
 import { useEffect, useState } from 'react'
 import { CheckCircle2, Folder, Import, Info } from 'lucide-react'
 import type { Member, SessionInfo } from '../../../packages/shared/src/views.ts'
@@ -211,6 +213,8 @@ export function Settings(props: Props) {
         {props.me.project.name} · {props.me.project.id}
       </p>
       <div className="stack">
+        <ProjectSetup id={props.me.project.id} />
+        {props.me.manage && <Suggestions />}
         <Assets {...props} />
         <Training {...props} />
         <ProjectProfile id={props.me.project.id} />

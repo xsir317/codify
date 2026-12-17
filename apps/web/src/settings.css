@@ -92,3 +92,72 @@ select {
   accent-color: #6753ea;
   vertical-align: middle;
 }
+.setup-panel select {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+}
+.setup-panel small {
+  color: var(--sub);
+  font-size: 12px;
+}
+.setup-reason,
+.setup-impact,
+.setup-history {
+  margin-top: 18px;
+}
+.setup-impact,
+.setup-history {
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.setup-impact {
+  background: #f5f6fb;
+  border-radius: 10px;
+  padding: 14px;
+}
+.setup-impact dl {
+  margin: 0;
+}
+.setup-impact dl div {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 88px minmax(0, 1fr);
+  margin-top: 8px;
+}
+.setup-impact dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.setup-impact del,
+.setup-history small {
+  display: block;
+  color: var(--sub);
+}
+.setup-impact ins {
+  color: #197754;
+  text-decoration: none;
+}
+.setup-history summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.setup-history > div {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.setup-history p {
+  margin: 4px 0;
+}
+.setup-recheck {
+  font-size: 13px;
+  background: #fff7e9;
+  padding: 10px;
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+.setup-recheck p {
+  margin-top: 0;
+  color: #81561a;
+}

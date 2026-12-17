@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { ArrowRight, ChevronRight, Download, GitCompareArrows } from 'lucide-react'
 import type { CandidateView, ThreadView } from '../../../packages/shared/src/threads.ts'
 import type { TaskView } from '../../../packages/shared/src/views.ts'
-import { Modal, date } from './ui.tsx'
+import { Modal, date, message, request } from './ui.tsx'
 import { Changes, Checks, Preview } from './patch.tsx'
 import './versions.css'
 
@@ -57,6 +57,40 @@ export function VersionDialog({
 }
 
 export type Inspect = (id: string) => void
+function EnvironmentCheck({ thread }: { thread: ThreadView }) {
+  const [busy, setBusy] = useState(false)
+  const [error, fail] = useState('')
+  const candidate = thread.candidates.at(-1)!
+  async function verify() {
+    setBusy(true)
+    fail('')
+    try {
+      await request('threads/' + thread.id + '/environment-check', {
+        candidateId: candidate.id,
+        version: thread.version,
+      })
+    } catch (e) {
+      fail(message(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="setup-recheck">
+      <p>
+        V{candidate.number} 待按环境 v{thread.environmentCheck} 重新检查。
+      </p>
+      <button className="secondary" disabled={busy || !thread.canClose} onClick={verify}>
+        {busy ? '正在刷新检查结果…' : '重新检查环境（模拟）'}
+      </button>
+      {error && (
+        <small role="alert" className="error">
+          {error}
+        </small>
+      )}
+    </div>
+  )
+}
+
 export function Versions({
   thread,
   inspect,
@@ -79,15 +113,20 @@ export function Versions({
         <b>V{current.number}</b>
       </div>
       <p>{run.title}</p>
+      {thread.environmentCheck && thread.status === 'OPEN' && thread.session?.status !== 'EXPIRED' && (
+        <EnvironmentCheck thread={thread} key={thread.version} />
+      )}
       {current.patch ? (
         <>
           <small>
             {current.patch.changes.length} 个文件 ·{' '}
-            {current.patch.exitCode === 0
-              ? '自动检查通过'
-              : current.patch.exitCode === null
-                ? '未完成自动检查'
-                : '自动检查失败'}
+            {thread.environmentCheck
+              ? '等待环境复核'
+              : current.patch.exitCode === 0
+                ? '自动检查通过'
+                : current.patch.exitCode === null
+                  ? '未完成自动检查'
+                  : '自动检查失败'}
           </small>
           {current.preview && <Preview page={current.preview} />}
           <button className="secondary" onClick={() => inspect(current.id)}>
