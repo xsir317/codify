@@ -32,6 +32,8 @@ import { registerThreads, threadContext, type RunnerAccess } from './threads.ts'
 import { registerSuggestions } from './dependency-flow.ts'
 import { registerProjectSetup } from './project-setup.ts'
 import { registerTestData } from './test-data.ts'
+import { registerAgentSettings } from './agent-settings.ts'
+import { registerAgentFiles } from './agent-files.ts'
 import { activeSetup } from '../../../packages/shared/src/project-setup.ts'
 import { environmentCurrent } from './setup-check.ts'
 
@@ -62,6 +64,8 @@ export function createApi(
     return role
   }
   app.setErrorHandler((error, req, reply) => {
+    if ((error as { statusCode?: number }).statusCode === 413)
+      return reply.code(413).send({ message: '请求内容过大，请缩小文件后重试。' })
     if (error instanceof DeliveryDenied)
       return reply.code(403).send({ message: '只有有权的发起人可以交付' })
     if (error instanceof HandoffDenied)
@@ -84,6 +88,8 @@ export function createApi(
   registerThreads(app, store, member, { online, resolveMain, syncMain })
   registerProjectSetup(app, store, member)
   registerTestData(app, store, member)
+  registerAgentSettings(app, store, member)
+  registerAgentFiles(app, store, member)
   registerSuggestions(app, store, member)
   registerRecheck(app, store, member)
   registerReleases(app, store, member)

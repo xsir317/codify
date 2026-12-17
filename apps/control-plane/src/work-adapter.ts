@@ -1,0 +1,199 @@
+import { randomUUID } from 'node:crypto'
+import {
+  consume,
+  newStream,
+  normalizeReply,
+  type AgentStatus,
+  type AgentTurnView,
+} from '../../../packages/shared/src/agent.ts'
+import {
+  probeAgent,
+  type AgentOptions,
+  type AgentProbe,
+} from '../../../packages/shared/src/agent-catalog.ts'
+import { interpret } from './chat-input.ts'
+import { ApiError } from './api-error.ts'
+import { startMockSession, resumeMockSession, disposeMockSession } from './mock-session.ts'
+
+// The offline clocks keep a demonstration resumable after a process restart.
+export const mockDuration = 16000
+const questionLimit = 5 * 60_000
+interface AdapterInput {
+  requestId: string
+  agentSessionRef: string
+  at: number
+  mode: 'discuss' | 'read' | 'edit'
+  text: string
+  options: AgentOptions
+  reply?: string
+  materialSummary?: string
+}
+export interface MockRun {
+  requestId: string
+  agentSessionRef: string
+  engine: string
+  modelId: string
+  effortId?: string
+  actualModelId?: string
+  actualEffortId?: string
+  settingsVersion: number
+  at: number
+  endAt: number
+  output: string
+  usage?: AgentTurnView['usage']
+  tools?: string[]
+  question?: AgentTurnView['question']
+  supplements?: string[]
+  stopped?: boolean
+  failed?: boolean
+  artifact?: boolean
+}
+export interface WorkAdapter {
+  probe(): AgentProbe
+  prepare: typeof startMockSession
+  resume: typeof resumeMockSession
+  disposeSession: typeof disposeMockSession
+  plan: typeof interpret
+  send(input: AdapterInput): MockRun
+  inspect(run: MockRun, now: number): { text: string; status: AgentStatus; progress?: string }
+  stop(run: MockRun, force: boolean, now: number): void
+  steer(run: MockRun, text: string, now: number): void
+  answer(run: MockRun, id: string, text: string, now: number): void
+}
+const reject = (message: string): never => {
+  throw new ApiError(409, message)
+}
+function accepted(input: AdapterInput, output: string): MockRun {
+  const { options, requestId, agentSessionRef, at } = input
+  const { engine, modelId, effortId, settingsVersion } = options
+  return {
+    requestId,
+    agentSessionRef,
+    engine,
+    modelId,
+    effortId,
+    settingsVersion,
+    at,
+    endAt: at,
+    output,
+    actualModelId: modelId,
+    actualEffortId: effortId,
+  }
+}
+
+function summary(text: string) {
+  return /^分析活动页(?:面)?[。！]?$/.test(text)
+}
+const introduction = '已检查活动页样本的布局。移动端需优先核对按钮宽度和时间提示。'
+const conclusion = '建议用窄屏预览核对换行，并保留现有导航。本轮只分析，未修改文件。'
+const planText = '活动结束后，希望如何处理活动入口？'
+function plain(input: AdapterInput) {
+  const reply = summary(input.text)
+    ? introduction + conclusion
+    : input.text === '规划活动结束页'
+      ? planText + '可以隐藏入口或保留页面并显示结束提示，请在下一轮说明选择。'
+      : input.text === '生成活动报表'
+        ? '当前工作 AI 不支持生成文件，可继续文字讨论。'
+        : input.reply
+  return accepted(input, reply ?? '已受理工作请求。')
+}
+function interactive(input: AdapterInput) {
+  const run = plain(input)
+  if (input.mode === 'discuss') {
+    if (input.materialSummary) run.output = input.materialSummary
+    else if (input.text === '规划活动结束页') {
+      run.question = {
+        id: randomUUID(),
+        text: planText,
+        options: ['隐藏活动入口', '保留页面并显示已结束'],
+      }
+      run.endAt += questionLimit
+      run.output = planText
+    } else if (summary(input.text)) {
+      run.endAt += mockDuration
+      run.tools = ['核对活动页样本的布局说明']
+    } else if (input.text === '生成活动报表') {
+      run.artifact = true
+      run.tools = ['整理合成活动数据', '生成 CSV']
+      run.output = '已生成活动报表。文件仅含本机合成样本。'
+    }
+  }
+  // Reproducible fixture counts, never reported as provider billing data.
+  run.usage = { input: Array.from(input.text).length, output: Array.from(run.output).length }
+  return run
+}
+
+function adapter(engine: string, send: WorkAdapter['send']): WorkAdapter {
+  const probe = () => probeAgent(engine)
+  const feature = (run: MockRun) => probe().models.find((m) => m.id === run.modelId)?.capabilities
+  function inspect(run: MockRun, now: number): ReturnType<WorkAdapter['inspect']> {
+    if (run.stopped) return { status: 'cancelled', text: run.output }
+    if (run.failed) return { status: 'failed', text: run.output }
+    if (run.question)
+      return now >= run.endAt
+        ? { status: 'failed', text: '问题等待超时，本轮已结束。' }
+        : { status: 'waiting', text: run.output }
+    const text =
+      run.output +
+      (run.supplements?.length ? ' 已纳入补充要求「' + run.supplements.join('、') + '」。' : '')
+    const stream = newStream(run.agentSessionRef, run.requestId)
+    const events = normalizeReply(run.agentSessionRef, run.requestId, text, !!feature(run)?.textDelta)
+    const fraction = (now - run.at) / Math.max(1, run.endAt - run.at)
+    const count =
+      now >= run.endAt ? events.length : 1 + Number(fraction >= 0.2) + Number(fraction >= 0.72)
+    for (const e of events.slice(0, count)) consume(stream, e)
+    return {
+      status: stream.status,
+      text: stream.text,
+      progress:
+        stream.status === 'running'
+          ? fraction < 0.2
+            ? '正在查看活动页面…'
+            : fraction < 0.72
+              ? '正在核对移动端布局…'
+              : '正在整理检查结果…'
+          : undefined,
+    }
+  }
+  return {
+    probe,
+    plan: interpret,
+    prepare: startMockSession,
+    resume: resumeMockSession,
+    disposeSession: disposeMockSession,
+    send(input) {
+      if (input.options.engine !== engine) reject('执行者与绑定不符。')
+      return send(input)
+    },
+    inspect,
+    stop(run, force, now) {
+      if (!['running', 'waiting'].includes(inspect(run, now).status)) reject('本轮已结束。')
+      if (force && !feature(run)?.forceStop) reject('本轮无法强制停止。')
+      delete run.question
+      run.stopped = true
+      run.endAt = now
+      run.output = force ? '已强制停止本轮模拟工作。' : '已停止本轮工作。'
+    },
+    steer(run, text, now) {
+      if (inspect(run, now).status !== 'running' || !feature(run)?.steer) reject('当前不支持追加。')
+      if (!/^(?:只调移动端|优先移动端|保留顶部导航)[。！]?$/.test(text))
+        reject('本轮模拟分析仅可补充「只调移动端」「优先移动端」或「保留顶部导航」。新需求请另行提交。')
+      ;(run.supplements ??= []).push(text)
+    },
+    answer(run, id, text, now) {
+      const q = run.question
+      if (inspect(run, now).status !== 'waiting' || !q || q.id !== id || !q.options.includes(text))
+        reject('请核对当前问题及可选答案。')
+      delete run.question
+      run.endAt = now
+      run.output = '已选择「' + text + '」。本轮只确认方案，未修改或发布。'
+    },
+  }
+}
+
+const adapters = new Map(
+  [adapter('mock-opencode', interactive), adapter('mock-text', plain)].map((a) => [a.probe().engine, a]),
+)
+export function workAdapter(engine: string) {
+  return adapters.get(engine) ?? reject('该工作 AI 未登记。')
+}
