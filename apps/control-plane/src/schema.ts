@@ -1,3 +1,4 @@
+import type { ThreadState } from './thread-state.ts'
 import type { Profile, Metric, ContextSnapshot } from '../../../packages/shared/src/context.ts'
 import type { Draft, Ownership } from '../../../packages/shared/src/assets.ts'
 import { boolean, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core'
@@ -100,4 +101,12 @@ export const snapshots = pgTable('context_snapshots', {
   projectId: text('project_id').notNull(),
   reviewId: uuid('review_id').notNull(),
   data: jsonb().$type<ContextSnapshot>().notNull(),
+})
+export const threads = pgTable('threads', {
+  id: uuid().primaryKey(),
+  actorId: text('actor_id').notNull(),
+  projectId: text('project_id').notNull(),
+  firstMessage: uuid('first_message').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  data: jsonb().$type<ThreadState>().notNull(),
 })

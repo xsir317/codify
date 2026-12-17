@@ -1,0 +1,18 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { startThread, appendTurn, threadTurns } from '../apps/control-plane/src/thread-state.ts'
+
+test('M4-01 首次回答不关闭任务，追问可恢复、重复投递不新增工作或版本', () => {
+  const thread = startThread('activity')
+  appendTurn(thread, { clientMessageId: 'a', text: '库存为什么慢，先查别改' }, { runId: 'read' })
+  const results = new Map([['read', '页面会定时获取库存。']])
+  const follow = { clientMessageId: 'b', text: '那上次取数是什么时候？' }
+  appendTurn(thread, follow, { reply: '没有运行时数据。' })
+  appendTurn(thread, follow, { reply: '不能重复回答。' })
+  assert.equal(thread.status, 'OPEN')
+  assert.deepEqual(
+    threadTurns(thread, results).map((m) => m.answer),
+    ['页面会定时获取库存。', '没有运行时数据。'],
+  )
+  assert.throws(() => appendTurn(thread, { ...follow, text: '另一条消息' }, { reply: '错误' }))
+})

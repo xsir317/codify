@@ -178,6 +178,7 @@ export function connect(url: string) {
     list,
     change,
     insert,
+    load,
     create: (task: Task) => db.transaction((tx) => insert(tx, task)),
     get: (id: string) =>
       db.transaction((tx) => load(tx, id, false), {

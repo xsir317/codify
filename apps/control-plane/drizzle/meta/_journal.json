@@ -57,6 +57,13 @@
       "when": 1797436800007,
       "tag": "0007_local_pr",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797436800008,
+      "tag": "0008_threads",
+      "breakpoints": true
     }
   ]
 }

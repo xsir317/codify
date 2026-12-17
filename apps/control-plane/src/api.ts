@@ -23,13 +23,8 @@ import type { Project } from '../../../packages/shared/src/model.ts'
 import type { Store } from './store.ts'
 import { demoRoles, diagnosisScope, allowedWork } from './roles.ts'
 
-class ApiError extends Error {
-  statusCode: number
-  constructor(code: number, message: string) {
-    super(message)
-    this.statusCode = code
-  }
-}
+import { ApiError } from './api-error.ts'
+import { registerThreads } from './threads.ts'
 
 const taskInput = z.strictObject({
   projectId: z.string(),
@@ -71,6 +66,7 @@ export function createApi(store: Store, project: Project, online: () => boolean)
     )
       throw new ApiError(403, '不接受跨站请求')
   })
+  registerThreads(app, store, member)
   app.get('/health', async () => ({ ok: true, runner: online() }))
   app.get('/api/demo', async (req) => {
     const sid = sessions.get(sessionKey(req))

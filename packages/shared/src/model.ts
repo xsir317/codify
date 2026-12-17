@@ -1,6 +1,7 @@
 import type { DeliveryRecord } from './delivery.ts'
 import type { Hold, Review } from './review.ts'
-import type { Patch } from './artifacts.ts'
+import type { ProjectMode } from './threads.ts'
+import type { Patch, Change } from './artifacts.ts'
 import type { Dispatch, Work } from './dispatch.ts'
 import type { RepoGrant } from './scope.ts'
 
@@ -19,6 +20,7 @@ export interface Role {
   active: boolean
   version: number
   repo: RepoGrant
+  mock?: { deploy: boolean; publish: boolean; rollback: boolean; checkpoint?: boolean }
   manage?: boolean
   testEvidence?: boolean
   decide?: string[]
@@ -66,6 +68,11 @@ export interface Handoff {
   reference?: string
 }
 export interface Workflow {
+  chat?: {
+    threadId: string
+    project: ProjectMode
+    parent?: { id: string; digest: string; changes: Change[] }
+  }
   delivery?: DeliveryRecord
   origin?: { taskId: string; handoffId: string }
   observation?: { revisionId: string; publishedAt: string }
