@@ -256,6 +256,9 @@ const native: WorkAdapter = {
   send(input) {
     const { mode, options, at, requestId, agentSessionRef, page } = input
     if (!page || mode === 'read' || options.engine !== 'opencode') return reject('未授权的工作范围。')
+    const transport = options.external?.transport ?? 'auto'
+    if (transport !== 'auto' && transport !== 'cli' && transport !== 'acp')
+      return reject('接入方式未登记。')
     return {
       requestId,
       agentSessionRef,
@@ -265,7 +268,7 @@ const native: WorkAdapter = {
       modelId: options.modelId,
       engine: options.engine,
       settingsVersion: options.settingsVersion,
-      external: { phase: 'pending', mode, page, transport: options.external?.transport ?? 'auto' },
+      external: { phase: 'pending', mode, page, transport },
     }
   },
   inspect(run) {

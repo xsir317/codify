@@ -1,10 +1,9 @@
 import type { AgentFile } from './agent-files.ts'
-import type { OpenCodeTransport } from './opencode.ts'
 
 export type AgentStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled'
 export interface AgentTurnView {
   external?: boolean
-  transport?: OpenCodeTransport
+  transport?: string
   fallback?: boolean
   requestId: string
   status: AgentStatus

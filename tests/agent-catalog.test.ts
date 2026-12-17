@@ -30,6 +30,38 @@ test('ADP-01 注册入口按实际探测报告能力，不启用未知契约、�
   assert.equal(features.images, true)
   assert.equal(features.files, false)
   assert.equal(features.steer, false)
+  assert.equal(features.queue, false)
+})
+
+test('ADP-15 项目按注册清单提供接入选项，默认限制在服务端登记，历史选项不能伪造', () => {
+  const real = probeAgent('opencode')
+  assert.deepEqual(
+    real.transports?.map((t) => t.id),
+    ['auto', 'acp', 'cli'],
+  )
+  const options = agentOptions({ ...initial, engine: real.engine })
+  assert.equal(options.capabilities.queue, false)
+  assert.equal(options.workbench?.singleLine, true)
+  assert.deepEqual(options.workbench?.projects, ['activity'])
+  assert.ok(options.workbench?.examples?.length)
+  const mock = agentOptions(initial)
+  assert.equal(mock.capabilities.queue, true)
+  assert.ok(mock.workbench?.mainEnvironment && mock.workbench.freshMain)
+  assert.equal(mock.workbench?.singleLine, false)
+  const policies = initial.policies.map((p) => ({ ...p, transport: 'unregistered' }))
+  assert.throws(() => agentOptions({ ...initial, engine: real.engine, policies }), /接入方式/)
+})
+
+test('ADP-15 未知接入方式由 Adapter 声明并校验，允许自定义名称，拒绝重复登记和非法上限', () => {
+  const probe = {
+    ...probeAgent('mock-text'),
+    engine: 'other',
+    transports: [{ id: 'sdk', label: '自定义' }],
+  }
+  const register = (value: typeof probe) => agentRegistry([{ probe: () => value }]).probe('other')
+  assert.deepEqual(register(probe).transports, probe.transports)
+  assert.throws(() => register({ ...probe, transports: [...probe.transports, ...probe.transports] }))
+  assert.throws(() => register({ ...probe, workbench: { maxChars: 0 } }))
 })
 
 test('ADP-01 同一入口按模型区分图片、思考档位，按引擎区分增量、提问和追加', () => {
