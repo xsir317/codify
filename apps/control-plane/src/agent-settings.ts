@@ -19,6 +19,7 @@ const update = z.strictObject({
   engine: id,
   policy: z.strictObject({
     engine: id,
+    transport: z.enum(['auto', 'acp', 'cli']).optional(),
     allowModel: z.boolean(),
     allowEffort: z.boolean(),
     defaultModelId: id,
@@ -44,6 +45,8 @@ export function changeAgentSettings(
   if (version !== current.version) throw new ApiError(409, '工作 AI 配置已变化，请重新载入。')
   const probe = agentProbes().find((item) => item.engine === engine)
   if (!probe || engine !== policy.engine) throw new ApiError(400, '请选择已登记的工作引擎。')
+  if (policy.transport !== undefined && engine !== 'opencode')
+    throw new ApiError(400, '仅 OpenCode 可以选择接入方式。')
   const ids = new Set(policy.models.map((m) => m.id))
   if (ids.size !== policy.models.length || !ids.has(policy.defaultModelId))
     throw new ApiError(400, '模型列表重复或缺少默认模型。')

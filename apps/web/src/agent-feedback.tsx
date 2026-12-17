@@ -112,6 +112,12 @@ export function AgentDetails({
           )}
           {agent.external && <span>请求模型 {agent.modelId}</span>}
           <span>实际模型 {model?.label ?? agent.actualModelId ?? '未知'}</span>
+          {agent.transport && (
+            <span>
+              实际接入 {agent.transport.toUpperCase()}
+              {agent.fallback && '（备用）'}
+            </span>
+          )}
           {(agent.effortId || agent.actualEffortId) && (
             <span>思考强度 {effort?.label ?? agent.actualEffortId ?? '未知'}</span>
           )}

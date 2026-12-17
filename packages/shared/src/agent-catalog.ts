@@ -1,5 +1,5 @@
 import { agentFileAccept, agentFileMime, maxAgentFileBytes, maxAgentFiles } from './agent-files.ts'
-import { openCodeModel } from './opencode.ts'
+import { openCodeModel, type OpenCodeTransport } from './opencode.ts'
 
 const features = [
   'images',
@@ -39,7 +39,7 @@ type ProbeInput = Omit<AgentProbe, 'models'> & {
 export type AgentChoice = { modelId?: string; effortId?: string }
 export type BoundModel = { engine: string; modelId: string; effortId?: string }
 export type AgentOptions = BoundModel & {
-  external?: AgentProbe['external']
+  external?: AgentProbe['external'] & Pick<AgentPolicy, 'transport'>
   label: string
   settingsVersion: number
   models: AgentModel[]
@@ -50,6 +50,7 @@ export type AgentOptions = BoundModel & {
 }
 export interface AgentPolicy {
   engine: string
+  transport?: 'auto' | OpenCodeTransport
   defaultModelId: string
   allowModel: boolean
   allowEffort: boolean
@@ -186,6 +187,7 @@ export const initialAgentSettings: AgentSettings = {
   engine: 'mock-opencode',
   policies: agentProbes().map(({ engine, models }) => ({
     engine,
+    ...(engine === 'opencode' ? { transport: 'auto' as const } : {}),
     allowModel: models.length > 1,
     allowEffort: models.some((m) => m.efforts.length > 1),
     defaultModelId: models[0]!.id,
@@ -197,7 +199,7 @@ export const initialAgentSettings: AgentSettings = {
   })),
 }
 
-// A binding pins the adapter. The project can still narrow its allowed models.
+// A binding pins the engine. Re-read its transport and model rules for each turn.
 export function agentOptions(
   settings: AgentSettings,
   bound?: BoundModel,
@@ -242,7 +244,9 @@ export function agentOptions(
     settingsVersion: settings.version,
     engine,
     label: probe.label,
-    ...(probe.external ? { external: probe.external } : {}),
+    ...(probe.external
+      ? { external: { ...probe.external, transport: policy.transport ?? 'auto' } }
+      : {}),
     models,
     allowModel,
     allowEffort,

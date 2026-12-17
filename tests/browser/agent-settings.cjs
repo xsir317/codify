@@ -58,6 +58,18 @@ async function main() {
         .waitFor()
     }
     try {
+      // Exercise the OpenCode controls without enabling a live provider.
+      const transport = label('接入方式')
+      const native = first.policies.find((p) => p.engine === 'opencode')
+      await label('默认工作引擎').selectOption('opencode')
+      assert.equal(await transport.inputValue(), native.transport ?? 'auto')
+      for (const mode of ['cli', 'acp', 'auto']) {
+        await transport.selectOption(mode)
+        assert.equal(await transport.inputValue(), mode)
+      }
+      await button('撤销未保存的更改').click()
+      assert.equal(await transport.count(), 0)
+      assert.equal(await label('默认工作引擎').inputValue(), first.engine)
       await label('图文模型默认思考强度').selectOption('deep')
       await label('允许员工调整思考强度').uncheck()
       await label('允许使用文本模型').uncheck()

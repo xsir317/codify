@@ -13,6 +13,42 @@ const text = original.models[1]!
 const update = (policy: AgentPolicy, current = first) =>
   changeAgentSettings(current, { version: current.version, engine: policy.engine, policy }, 'alice')
 
+test('ADP-11 旧配置按自动接入，已绑定 OpenCode 的会话下一轮读取当前项目设置', () => {
+  const native = { ...first.policies.find((p) => p.engine === 'opencode')! }
+  delete native.transport
+  let current = update(native)
+  const bound = agentOptions(current)
+  assert.equal(bound.external?.transport, 'auto')
+  for (const transport of ['acp', 'cli', 'auto'] as const) {
+    current = update({ ...native, transport }, current)
+    assert.equal(agentOptions(current).external?.transport, transport)
+    const next = agentOptions(current, bound)
+    assert.equal(next.external?.transport, transport)
+    assert.equal(next.modelId, bound.modelId)
+    assert.equal(next.settingsVersion, current.version)
+    assert.equal(next.warning, undefined)
+    assert.equal(bound.external?.transport, 'auto')
+    current = update(other, current)
+    assert.equal(agentOptions(current).external, undefined)
+    assert.equal(agentOptions(current, bound).external?.transport, transport)
+    assert.equal(agentOptions(first, bound).external?.transport, 'auto')
+  }
+})
+
+test('ADP-11 只允许在 OpenCode 策略内指定已登记的接入方式', () => {
+  const policy = first.policies.find((p) => p.engine === 'opencode')!
+  const action = { version: first.version, engine: policy.engine, policy }
+  for (const transport of [null, 'sdk', '', false, 'ACP'])
+    assert.throws(() =>
+      changeAgentSettings(first, { ...action, policy: { ...policy, transport } }, 'alice'),
+    )
+  assert.throws(() => changeAgentSettings(first, { ...action, transport: 'cli' }, 'alice'))
+  for (const mock of [original, other]) {
+    assert.throws(() => update({ ...mock, transport: 'auto' }), /接入方式/)
+    assert.throws(() => update({ ...mock, transport: 'cli' }), /接入方式/)
+  }
+})
+
 test('ADP-10 可调整项受项目单独约束，关闭选择时不得伪造和请求未开放的参数', () => {
   const fixedModel = update({ ...original, allowModel: false })
   assert.throws(() => agentOptions(fixedModel, undefined, { modelId: 'demo-text' }), /模型/)
