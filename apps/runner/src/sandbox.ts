@@ -7,6 +7,7 @@ import { inspectChanges } from './changes.ts'
 import type { Fixture } from '../../../packages/sample/src/fixture.ts'
 import type { Verification } from '../../../packages/shared/src/artifacts.ts'
 import { workFamily, workspaceScope, type Dispatch } from '../../../packages/shared/src/dispatch.ts'
+import { openCodePagePath, validateOpenCodeEdit } from '../../../packages/shared/src/opencode-page.ts'
 import type { Step, RunResult, Failure } from '../../../packages/shared/src/model.ts'
 import { prepareWorkspace } from './prepare.ts'
 import { verifyDiagnosis } from './diagnosis.ts'
@@ -42,6 +43,21 @@ function clickEvidence(
   return { phase, exitCode, requests, detail: observed + extra }
 }
 
+// Called after verifyDispatch and before giving the sandbox access to the workspace.
+// Materialize only the signed bytes against the restored, verified parent.
+export function stagePageCheck(root: string, { manifest, work }: Dispatch) {
+  const edit = manifest.openCodePage
+  if (!edit && manifest.engine !== 'opencode') return
+  if (!edit || manifest.engine !== 'opencode' || work.kind !== 'copy')
+    throw new Error('工作引擎缺少对应的页面变更')
+  const page = validateOpenCodeEdit(edit)
+  const target = join(root, openCodePagePath)
+  if (existsSync(join(root, 'activity/page/index.template.html')) || readPlain(target) !== edit.before)
+    throw new Error('静态活动页与核验工作区不符')
+  writeFileSync(target, edit.after)
+  return { kind: work.kind, openCode: page }
+}
+
 export async function runSandbox(job: SandboxJob): Promise<RunResult> {
   const start = Date.now()
   const { manifest: m, work } = job.packet
@@ -71,6 +87,7 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
     mkdirSync(dir, { mode: 0o700 })
     created = true
     const { baseline, prior } = prepareWorkspace(job.repo, root, m.baseCommitSha, scope, job.packet)
+    const pageCheck = stagePageCheck(root, job.packet)
     // The fresh tree contains only checked regular files and directories.
     // The parent and all siblings remain owned by the supervisor.
     for (const glob of scope.writableGlobs) {
@@ -84,18 +101,22 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
     chownSync(cache, 1000, 1000)
     await job.progress('prepared')
     check()
-    await job.progress(work.kind === 'diagnose' ? 'diagnosing' : 'editing')
+    await job.progress(pageCheck ? 'testing' : work.kind === 'diagnose' ? 'diagnosing' : 'editing')
     check()
     if (job.online && !job.online()) {
       failure = 'interrupted'
       throw new Error('离线不启动新工作')
     }
     // No actor, manifest, repository address, host path or secret is sent.
-    writeFileSync(join(dir, 'job.json'), JSON.stringify({ work, until, checkOnly: !!m.syncFrom }), {
-      flag: 'wx',
-    })
+    writeFileSync(
+      join(dir, 'job.json'),
+      JSON.stringify({ work: pageCheck ?? work, until, checkOnly: !!m.syncFrom || !!pageCheck }),
+      {
+        flag: 'wx',
+      },
+    )
     chmodSync(dir, 0o755)
-    let testing = false
+    let testing = !!pageCheck
     while (!existsSync(output)) {
       if (!testing && existsSync(join(cache, 'checking'))) {
         testing = true
@@ -131,11 +152,13 @@ export async function runSandbox(job: SandboxJob): Promise<RunResult> {
           clickEvidence('green', raw.green, raw.agentTest?.green),
         )
       const page = workFamily(work.kind) === 'page'
-      const detail = files.some((f) => f.path === clickFile)
-        ? '页面结构、连续点击去重、请求结束后再次点击及失败重试'
-        : page
-          ? '页面标题、按钮、样式与本轮模板断言'
-          : '页面结构与本轮样本断言'
+      const detail = pageCheck
+        ? '静态页面结构、样式及标题、按钮文案与已核准修改的一致性'
+        : files.some((f) => f.path === clickFile)
+          ? '页面结构、连续点击去重、请求结束后再次点击及失败重试'
+          : page
+            ? '页面标题、按钮、样式与本轮模板断言'
+            : '页面结构与本轮样本断言'
       verification.push({
         phase: 'regression',
         exitCode: raw.exitCode,

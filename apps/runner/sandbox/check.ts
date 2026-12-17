@@ -12,11 +12,19 @@ if (existsSync(template)) {
   assert.equal(html, source.replace('{{stockButton}}', '<button>查看库存</button>'))
 }
 const style = readFileSync('activity/page/style.css', 'utf8')
-assert.match(html, /<button>查看库存<\/button>/)
+if (work.kind === 'copy' && work.openCode) {
+  const { title, buttonLabel } = work.openCode
+  assert.equal(existsSync(template), false)
+  assert.match(title, /^[^<>&\r\n]{1,40}$/u)
+  assert.match(buttonLabel, /^[^<>&\r\n]{1,24}$/u)
+  assert.equal(html, '<main><h1>' + title + '</h1><button>' + buttonLabel + '</button></main>\n')
+} else {
+  assert.match(html, /<button>查看库存<\/button>/)
+  if (work.kind === 'copy') assert.match(html, /冬日限时特惠/)
+}
 assert.match(html, /<h1>.+<\/h1>/)
 assert.match(style, /button\s*\{[^}]*color:/)
 if (work.kind === 'style') assert.match(style, /background: #5046df/)
-if (work.kind === 'copy') assert.match(html, /冬日限时特惠/)
 if (work.kind === 'timestamp' || work.kind === 'label')
   assert.match(html, /(上次更新时间|上次获取库存) <time data-stock-time>--:--<\/time>/)
 if (work.kind === 'label') assert.match(html, /上次获取库存/)

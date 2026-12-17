@@ -5,6 +5,13 @@ import { isDeepStrictEqual } from 'node:util'
 import { digest, sign, validSignature, type Signed } from './sign.ts'
 import { writable, readable, type GitScope } from './scope.ts'
 import { probeAgent, type BoundModel } from './agent-catalog.ts'
+import { sampleHead } from './assets.ts'
+import {
+  openCodeInitialPage,
+  openCodePagePath,
+  validateOpenCodeEdit,
+  type OpenCodeEdit,
+} from './opencode-page.ts'
 
 export type AgentTarget = BoundModel & {
   requestId: string
@@ -16,6 +23,7 @@ export interface Target {
   chatProject?: ProjectMode
   agentSessionRef?: string
   agentRequest?: AgentTarget
+  openCodePage?: OpenCodeEdit
   registeredBase?: string
   syncFrom?: string
   parentCandidate?: { id: string; digest: string }
@@ -163,7 +171,7 @@ export function checkedFiles(changes: Change[], allowed: (path: string) => boole
 // The template is optional in the project, never an independent write target.
 // Both the original pair and the delivered pair must match the registered recipe.
 const templatePath = 'activity/page/index.template.html'
-const pagePath = 'activity/page/index.html'
+const pagePath = openCodePagePath
 export function matchesTemplate(changes: Map<string, Change>) {
   const template = changes.get(templatePath)
   if (!template) return true
@@ -205,6 +213,39 @@ export function validateParent(
   )
   if (!matchesTemplate(files)) throw new Error('父版模板与生成结果不一致')
 }
+
+function pagePatch(text: string): Change[] {
+  return [
+    {
+      path: pagePath,
+      before: { mode: '100644', text: openCodeInitialPage },
+      after: { mode: '100644', text },
+    },
+  ]
+}
+
+// External edits are already complete. The signature covers both input and output.
+// They cannot authorize the sample generator or include a second file.
+function checkInput(target: Target, work: Work, scope: GitScope, parent?: Change[]) {
+  validateParent(target, work, scope, parent)
+  const page = target.openCodePage
+  const external = target.agentRequest?.engine === 'opencode'
+  if (!external && page === undefined) return
+  if (
+    !external ||
+    !page ||
+    target.chatProject !== 'activity' ||
+    work.kind !== 'copy' ||
+    target.baseCommitSha !== sampleHead ||
+    target.syncFrom !== undefined ||
+    (parent
+      ? !isDeepStrictEqual(parent, pagePatch(page.before))
+      : page.before !== openCodeInitialPage) ||
+    page.after === openCodeInitialPage
+  )
+    throw new Error('OpenCode 活动页面与示例基线、项目或父候选不符')
+  validateOpenCodeEdit(page)
+}
 // Recompute the delta from both cumulative patches. A path absent from one
 // side has its baseline content there, including null for a newly added file.
 export function checkedDelta(
@@ -214,7 +255,9 @@ export function checkedDelta(
   changes: Change[],
   parent?: Change[],
 ) {
-  validateParent(target, work, scope, parent)
+  checkInput(target, work, scope, parent)
+  if (target.openCodePage && !isDeepStrictEqual(changes, pagePatch(target.openCodePage.after)))
+    throw new Error('实际结果与 OpenCode 已签发的活动页面不符')
   if (target.syncFrom !== undefined) {
     if (
       !/^[0-9a-f]{40}$/.test(target.syncFrom) ||
@@ -259,7 +302,7 @@ export function makeDispatch(
   allowCreatePr = false,
   parentChanges?: Change[],
 ): Dispatch {
-  validateParent(target, work, scope, parentChanges)
+  checkInput(target, work, scope, parentChanges)
   return {
     work,
     manifest: sign('execute', permissions(target, work, scope, at, allowCreatePr), key),
@@ -294,6 +337,6 @@ export function verifyDispatch(
     data.git.allowCreatePr,
   )
   if (!isDeepStrictEqual(required, data)) throw new Error('执行许可与任务不符')
-  validateParent(expected, packet.work, data.git, packet.parentChanges)
+  checkInput(expected, packet.work, data.git, packet.parentChanges)
   return packet.manifest
 }
