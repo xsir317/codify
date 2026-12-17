@@ -101,7 +101,23 @@ export async function effectState(tx: Transaction, { projectId, mode }: MockScop
   }
 }
 
-export async function recordRelease(tx: Transaction, data: Order) {
+// Faults are supplied by in-process fixtures only. HTTP input cannot select
+// a fault or provide an effect, a generation or a receipt.
+export type MockFault = 'FAIL' | 'TIMEOUT' | 'LOST_RECEIPT'
+export function adapterOutcome(fault?: MockFault): { apply: boolean; status: ReleaseRecord['status'] } {
+  switch (fault) {
+    case 'FAIL':
+      return { apply: false, status: 'FAILED' }
+    case 'TIMEOUT':
+      return { apply: false, status: 'UNKNOWN' }
+    case 'LOST_RECEIPT':
+      return { apply: true, status: 'UNKNOWN' }
+    default:
+      return { apply: true, status: 'SUCCEEDED' }
+  }
+}
+
+export async function recordRelease(tx: Transaction, data: Order, fault?: MockFault) {
   const { projectId, mode, threadId, action } = data
   await lockEnvironment(tx, data)
   const binding = digest(data)
@@ -110,7 +126,8 @@ export async function recordRelease(tx: Transaction, data: Order) {
     .from(releases)
     .where(eq(releases.binding, binding))
   if (duplicate) return duplicate
-  const { test, live } = await effectState(tx, data, threadId)
+  const { test, live, history } = await effectState(tx, data, threadId)
+  if (history.some((r) => r.status === 'UNKNOWN')) throw new ApiError(409, '请先核对模拟交付结果。')
   const testing = action === 'DEPLOY_TEST'
   if (
     (action !== 'ROLLBACK' && data.testGeneration !== (test?.generation ?? 0)) ||
@@ -118,15 +135,37 @@ export async function recordRelease(tx: Transaction, data: Order) {
   )
     throw new ApiError(409, '共享环境已变化，请刷新后核对。')
   const id = randomUUID()
-  await tx.insert(releases).values({ id, projectId, mode, threadId, binding, status: 'SUCCEEDED', data })
-  await tx
-    .insert(effects)
-    .values({
-      deliveryId: id,
-      projectId,
-      mode,
-      target: testing ? 'test' : 'live',
-      generation: 1 + (testing ? data.testGeneration : data.liveGeneration),
-    })
+  const { apply, status } = adapterOutcome(fault)
+  await tx.insert(releases).values({ id, projectId, mode, threadId, binding, status, data })
+  if (!apply) return { id }
+  await tx.insert(effects).values({
+    deliveryId: id,
+    projectId,
+    mode,
+    target: testing ? 'test' : 'live',
+    generation: 1 + (testing ? data.testGeneration : data.liveGeneration),
+  })
   return { id }
+}
+
+// Reconciliation never writes the adapter ledger. An old successful effect
+// remains an historical fact even if the shared environment has since moved.
+export async function reconcileRelease(tx: Transaction, threadId: string, id: string) {
+  const match = and(eq(releases.id, id), eq(releases.threadId, threadId))
+  const [entry] = await tx.select().from(releases).where(match).for('update')
+  if (!entry || entry.status !== 'UNKNOWN') throw new ApiError(409, '当前没有待核对的回执。')
+  const [receipt] = await tx.select().from(effects).where(eq(effects.deliveryId, id))
+  const testing = entry.data.action === 'DEPLOY_TEST'
+  if (
+    receipt &&
+    (receipt.mode !== entry.mode ||
+      receipt.projectId !== entry.projectId ||
+      receipt.target !== (testing ? 'test' : 'live') ||
+      receipt.generation !== 1 + (testing ? entry.data.testGeneration : entry.data.liveGeneration))
+  )
+    throw new ApiError(409, '回执与本次操作不符，请保留原记录。')
+  await tx
+    .update(releases)
+    .set({ status: receipt ? 'SUCCEEDED' : 'FAILED' })
+    .where(match)
 }
